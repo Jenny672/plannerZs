@@ -419,13 +419,33 @@ function commit(page, add2, del, rec = true) {
   }
   return op;
 }
+function recordText(page, before, after, ink, join) {
+  const top = undos[undos.length - 1], now = Date.now();
+  if (top?.text && top.page === page && !redos.length && (join || top.open || now - top.at < 1e3 && !(after.text.split("\n").length > before.text.split("\n").length) && after.text.length > before.text.length === top.grow)) {
+    top.text.after = after;
+    top.add = { ...ink, ...top.add };
+    top.at = now;
+    top.open = false;
+  } else undos.push({ page, text: { before, after }, add: ink, del: [], at: now, grow: after.text.length > before.text.length });
+  redos = [];
+}
+function reverse(o) {
+  const r = commit(o.page, o.add, o.del, false);
+  if (o.text) {
+    const cur = getText(o.page), { before, after } = o.text, same2 = cur.text === after.text && cur.x.join() === after.x.join();
+    const res = same2 ? before : merge3(after, cur, before);
+    setText(o.page, res.text, res.x);
+    r.text = { before: { text: cur.text, x: cur.x }, after: res };
+  }
+  return r;
+}
 function undo() {
   const o = undos.pop();
-  if (o) redos.push(commit(o.page, o.add, o.del, false));
+  if (o) redos.push(reverse(o));
 }
 function redo() {
   const o = redos.pop();
-  if (o) undos.push(commit(o.page, o.add, o.del, false));
+  if (o) undos.push(reverse(o));
 }
 var Pad = class {
   constructor({ id, width, cross = false, full = false, label = "notepad", scroller, onHeight }) {
@@ -454,8 +474,16 @@ var Pad = class {
     this.ta.addEventListener("blur", () => {
       const t = this.ta.value.replace(/\n+$/, "");
       if (t !== this.ta.value) {
+        const top = undos[undos.length - 1], was = this.ta.value;
         this.ta.value = t;
-        this.typed();
+        this.typed(false);
+        if (top?.text && top.page === this.id && top.text.after.text === was) top.text.after = getText(this.id);
+      }
+    });
+    this.ta.addEventListener("beforeinput", (e) => {
+      if (e.inputType === "historyUndo" || e.inputType === "historyRedo") {
+        e.preventDefault();
+        e.inputType === "historyUndo" ? undo() : redo();
       }
     });
     this.ta.addEventListener("click", (e) => this.clickBelow(e));
@@ -465,7 +493,9 @@ var Pad = class {
     return this.el.getBoundingClientRect().width / this.width || 1;
   }
   /* ---- text ---- */
-  typed() {
+  typed(rec = true, join = false) {
+    const before = getText(this.id);
+    let moved = {};
     const old = this.lines, neu = this.ta.value.split("\n"), oldTops = this.tops, ox = this.x;
     let p = 0;
     while (p < old.length && p < neu.length && old[p] === neu[p]) p++;
@@ -484,12 +514,14 @@ var Pad = class {
     this.layout();
     if (split) {
       const dy = this.tops[p + 1] - oldTops[p];
-      if (dy) this.shift(oldTops[p] - 4, dy);
+      if (dy) moved = this.shift(oldTops[p] - 4, dy);
     } else if (s && neu.slice(-s).some((l) => l.trim())) {
       const from = oldTops[old.length - s], dy = this.tops[neu.length - s] - from;
-      if (dy) this.shift(from - 4, dy);
+      if (dy) moved = this.shift(from - 4, dy);
     }
-    setText(this.id, this.ta.value, [...x].sort((a, b) => a - b));
+    const after = { text: this.ta.value, x: [...this.x].sort((a, b) => a - b) };
+    if (rec) recordText(this.id, before, after, moved, join);
+    setText(this.id, after.text, after.x);
     this.showCaret();
   }
   shift(from, dy) {
@@ -498,10 +530,7 @@ var Pad = class {
       const b = box(o.s.p);
       if ((b[1] + b[3]) / 2 >= from) add2[sid] = enc({ ...o.s, p: o.s.p.map((v, i) => i % 2 ? v + dy : v) });
     });
-    if (Object.keys(add2).length) {
-      writeInk(this.id, add2, []);
-      resetUndo();
-    }
+    return Object.keys(add2).length ? commit(this.id, add2, [], false).add : {};
   }
   layout() {
     const m = this.mirror;
@@ -530,8 +559,11 @@ var Pad = class {
     this.size();
   }
   toggle(i) {
+    const before = getText(this.id);
     this.x.has(i) ? this.x.delete(i) : this.x.add(i);
     this.layout();
+    undos.push({ page: this.id, text: { before, after: { text: this.ta.value, x: [...this.x].sort((a, b) => a - b) } }, add: {}, del: [] });
+    redos = [];
     setText(this.id, this.ta.value, [...this.x].sort((a, b) => a - b));
   }
   inkBottom() {
@@ -555,6 +587,7 @@ var Pad = class {
     this.ta.value += "\n".repeat(add2);
     this.ta.setSelectionRange(this.ta.value.length, this.ta.value.length);
     this.typed();
+    undos[undos.length - 1].open = true;
   }
   showCaret() {
     if (document.activeElement !== this.ta || !this.scroller) return;
@@ -752,12 +785,12 @@ var Pad = class {
   }
   clearCrossed() {
     const idx = [...this.x].sort((a, b) => b - a);
-    for (const i of idx) {
+    idx.forEach((i, k) => {
       const l = [...this.lines];
       l.splice(i, 1);
       this.ta.value = l.join("\n");
-      this.typed();
-    }
+      this.typed(true, k > 0);
+    });
   }
   append(text, x, strokes) {
     let start = 0, dy = 0;
@@ -871,7 +904,7 @@ var I = {
   todo: "M4 3h16v18H4zM8 9h8M8 14h5",
   dates: "M3 6h18v15H3zM3 11h18M7.5 3v5M12 3v5M16.5 3v5",
   projects: "M4 4h16v16H4z",
-  settings: "M10.3 3h3.4l.5 2.6 1.8.8 2.2-1.5 2.4 2.4-1.5 2.2.8 1.8 2.6.5v3.4l-2.6.5-.8 1.8 1.5 2.2-2.4 2.4-2.2-1.5-1.8.8-.5 2.6h-3.4l-.5-2.6-1.8-.8-2.2 1.5-2.4-2.4 1.5-2.2-.8-1.8L1.5 15.2v-3.4l2.6-.5.8-1.8-1.5-2.2 2.4-2.4L8 6.4l1.8-.8zM12 9.5l3.5 3.5-3.5 3.5L8.500 13z",
+  settings: "M10.11 4.95L10.44 2.12L13.56 2.12L13.89 4.95L15.65 5.68L17.88 3.91L20.09 6.12L18.32 8.35L19.05 10.11L21.88 10.44L21.88 13.56L19.05 13.89L18.32 15.65L20.09 17.88L17.88 20.09L15.65 18.32L13.89 19.05L13.56 21.88L10.44 21.88L10.11 19.05L8.35 18.32L6.12 20.09L3.91 17.88L5.68 15.65L4.95 13.89L2.12 13.56L2.12 10.44L4.95 10.11L5.68 8.35L3.91 6.12L6.12 3.91L8.35 5.68zM15.2 12a3.2 3.2 0 1 1-6.4 0a3.2 3.2 0 1 1 6.4 0z",
   pencil: "M4 20l1-5L16 4l4 4L9 19zM13.500 6.500l4 4",
   stats: "M4 20V11M10 20V4M16 20v-6M21 20H3",
   plus: "M12 5v14M5 12h14",
@@ -923,10 +956,11 @@ function render() {
 }
 function swap(...kids) {
   const a = document.activeElement;
-  if (rendered === view && main.contains(a) && /INPUT|SELECT/.test(a.tagName) && a.type !== "checkbox") {
+  if (rendered === view && (down || main.contains(a) && /INPUT|SELECT/.test(a.tagName) && a.type !== "checkbox")) {
     stale = true;
     return false;
   }
+  stale = false;
   const k = a?.dataset?.k;
   $("#tools").replaceChildren();
   main.replaceChildren(...kids.flat().filter(Boolean));
@@ -934,12 +968,24 @@ function swap(...kids) {
   return true;
 }
 var stale = false;
-main.addEventListener("focusout", () => setTimeout(() => {
-  if (stale) {
-    stale = false;
-    render();
-  }
-}, 0));
+var down = false;
+var laterT;
+var later = () => {
+  clearTimeout(laterT);
+  laterT = setTimeout(() => {
+    if (stale && !down) render();
+  }, 120);
+};
+main.addEventListener("focusout", later);
+document.addEventListener("pointerdown", () => down = true, true);
+document.addEventListener("click", () => {
+  down = false;
+  later();
+}, true);
+for (const t of ["pointerup", "pointercancel"]) document.addEventListener(t, () => setTimeout(() => {
+  down = false;
+  later();
+}, 60), true);
 var force = () => {
   rendered = "";
   render();
@@ -987,7 +1033,7 @@ function toolbar(onTrash) {
       t("hl", "highlight", "hl"),
       t("eraser", "eraser", "eraser"),
       h("span.gap"),
-      small("undo", "undo", () => tool.mode === "type" ? document.execCommand("undo") : undo(), m !== "type" && !canUndo()),
+      small("undo", "undo", undo, !canUndo()),
       onTrash && small("throw this page away", "trash", onTrash)
     ),
     extra || "",
@@ -1050,7 +1096,7 @@ document.addEventListener("focusin", (e) => {
 document.addEventListener("keydown", (e) => {
   if (!pads.size || document.querySelector("dialog[open]")) return;
   const mod = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
-  if (mod && tool.mode !== "type" && (k === "z" || k === "y")) {
+  if (mod && !e.altKey && (k === "z" || k === "y")) {
     e.preventDefault();
     k === "y" || e.shiftKey ? redo() : undo();
     return;
@@ -1071,7 +1117,9 @@ var sheet;
 var holder;
 function fit() {
   if (!sheet?.isConnected) return;
-  const s = holder.clientWidth / W;
+  const cw = holder.clientWidth, s = view === "dates" ? Math.min(cw / W, 0.9) : cw / W;
+  sheet.style.width = cw / s + "px";
+  sheet.classList.toggle("wide", cw / s > 500);
   sheet.style.transform = `scale(${s})`;
   holder.style.height = sheet.offsetHeight * s + "px";
 }
@@ -1119,7 +1167,7 @@ function drawPage(id, cross) {
 }
 var refreshUndo = () => {
   const u = $("#tools [aria-label=undo]");
-  if (u) u.disabled = tool.mode !== "type" && !canUndo();
+  if (u) u.disabled = !canUndo();
 };
 function throwPage(p) {
   if (p.empty()) return toast("this page is already empty");
@@ -1178,7 +1226,9 @@ function drawDates() {
       if (!p) {
         p = new Pad({ id: d.id, width: W - DATEW, scroller: main, onHeight: fit, label: "notes for this date" });
         pads.set(d.id, p);
-        p.row = h("div.date", {}, h("button.when", { type: "button", onclick: () => editDate(d.id) }, h("b"), h("small")), p.el);
+        p.row = h("div.date", { onclick: (e) => {
+          if (e.target === p.row) p.ta.focus();
+        } }, h("button.when", { type: "button", onclick: () => editDate(d.id) }, h("b"), h("small")), p.el);
       }
       const b = p.row.firstChild;
       b.firstChild.textContent = nice(d.date);
@@ -1292,6 +1342,7 @@ function drawTracker() {
     firstScroll = false;
   }
 }
+var drafts = {};
 function habitEditor() {
   const P = (id, p) => patch("habits", { h: { [id]: p } });
   const move = (list, i, d) => {
@@ -1304,13 +1355,13 @@ function habitEditor() {
   const b = (l, ic, f, dis) => h("button.sqb", { type: "button", ariaLabel: l, title: l, disabled: !!dis, onclick: f }, icon(I[ic]));
   return h("div.editor", {}, h("p.hint", {}, "past days are unlocked while you are editing. the x above a day removes it completely."), CATS.map(([c, l]) => {
     const list = cat(c);
-    const inp = h("input", { type: "text", placeholder: c === "main" ? "e.g. take my meds" : "e.g. exercise", ariaLabel: `new ${l} habit`, maxLength: 60, dataset: { k: "new" + c } });
+    const inp = h("input", { type: "text", placeholder: c === "main" ? "e.g. take my meds" : "e.g. exercise", ariaLabel: `new ${l} habit`, maxLength: 60, value: drafts[c] || "", oninput: (e) => drafts[c] = e.target.value, dataset: { k: "new" + c } });
     const addH = (e) => {
       e.preventDefault();
       const n = inp.value.trim();
       if (!n) return;
       P(uid(), { name: n, cat: c, o: list.length ? list[list.length - 1].o + 1 : 0, from: today() });
-      inp.value = "";
+      drafts[c] = "";
       force();
       main.querySelector(`[data-k=new${c}]`)?.focus();
     };
