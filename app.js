@@ -470,7 +470,16 @@ var Pad = class {
     this.lines = [""];
     this.x = /* @__PURE__ */ new Set();
     this.paths = /* @__PURE__ */ new Map();
-    this.ta.addEventListener("input", () => this.typed());
+    this.ta.addEventListener("input", (e) => {
+      if (e.inputType === "insertLineBreak") this.keepIndent();
+      this.typed();
+    });
+    if (full) this.ta.addEventListener("keydown", (e) => {
+      if (e.key === "Tab" && !e.ctrlKey && !e.altKey) {
+        e.preventDefault();
+        this.indent(e.shiftKey ? -1 : 1);
+      }
+    });
     this.ta.addEventListener("blur", () => {
       const t = this.ta.value.replace(/\n+$/, "");
       if (t !== this.ta.value) {
@@ -493,6 +502,23 @@ var Pad = class {
     return this.el.getBoundingClientRect().width / this.width || 1;
   }
   /* ---- text ---- */
+  indent(dir) {
+    const t = this.ta, v = t.value;
+    let a = t.selectionStart, z = t.selectionEnd;
+    const from = v.lastIndexOf("\n", a - 1) + 1, end = v.indexOf("\n", z) < 0 ? v.length : v.indexOf("\n", z);
+    const old = v.slice(from, end).split("\n"), neu = old.map((l) => dir > 0 ? l.match(/^\t*/)[0].length < 5 ? "	" + l : l : l.replace(/^(\t| {1,8})/, ""));
+    const first = neu[0].length - old[0].length, all = neu.join("\n").length - (end - from);
+    if (!first && !all) return;
+    t.value = v.slice(0, from) + neu.join("\n") + v.slice(end);
+    t.setSelectionRange(Math.max(from, a + first), Math.max(from, z + all));
+    this.typed();
+  }
+  keepIndent() {
+    const t = this.ta, p = t.selectionStart, s = t.value.lastIndexOf("\n", p - 2) + 1, prev = t.value.slice(s, p - 1), ws = prev.match(/^[\t ]*/)[0];
+    if (!ws) return;
+    if (prev.trim()) t.setRangeText(ws, p, p, "end");
+    else t.setRangeText("", s, p, "end");
+  }
   typed(rec = true, join = false) {
     const before = getText(this.id);
     let moved = {};
@@ -507,7 +533,7 @@ var Pad = class {
       else if (i >= old.length - s) x.add(i + neu.length - old.length);
       else if (i < neu.length - s && neu[i].trim()) x.add(i);
     });
-    const split = old.length - s - p === 1 && neu.length - s - p === 2 && old[p] === neu[p] + neu[p + 1] && neu[p + 1].length > neu[p].length;
+    const split = old.length - s - p === 1 && neu.length - s - p === 2 && [neu[p + 1], neu[p + 1].trimStart()].some((l) => old[p] === neu[p] + l) && neu[p + 1].length > neu[p].length;
     if (split && x.delete(p)) x.add(p + 1);
     this.x = x;
     this.lines = neu;
@@ -539,7 +565,10 @@ var Pad = class {
     this.lines.forEach((l, i) => {
       const d = m.children[i];
       const t = l || "\u200B";
-      if (d.textContent !== t) d.textContent = t;
+      if (d.textContent !== t) {
+        const w = t.match(/^[\t ]*/)[0].length;
+        d.replaceChildren(t.slice(0, w), h("span", {}, t.slice(w)));
+      }
       d.classList.toggle("x", this.x.has(i));
     });
     this.tops = [...m.children].map((d) => d.offsetTop);
@@ -592,10 +621,10 @@ var Pad = class {
   showCaret() {
     if (document.activeElement !== this.ta || !this.scroller) return;
     const pos = this.ta.selectionEnd, i = this.ta.value.slice(0, pos).split("\n").length - 1, off = pos - (this.ta.value.lastIndexOf("\n", pos - 1) + 1);
-    const n = this.mirror.children[i]?.firstChild;
-    if (!n) return;
-    const r = document.createRange();
-    r.setStart(n, Math.min(off, n.length));
+    const [w, q] = this.mirror.children[i]?.childNodes || [];
+    if (!q) return;
+    const n = off < w.length || !q.firstChild ? w : q.firstChild, r = document.createRange();
+    r.setStart(n, Math.min(n === w ? off : off - w.length, n.length));
     r.collapse(true);
     let b = r.getBoundingClientRect();
     if (!b.height) b = this.mirror.children[i].getBoundingClientRect();
@@ -919,6 +948,11 @@ var I = {
   undo: "M9 4L3 10l6 6M3 10h17v9h-9",
   trash: "M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7"
 };
+I.drop = "M12 3C9 8 6 11.500 6 15a6 6 0 0 0 12 0c0-3.500-3-7-6-12z";
+I.moon = "M16 3.500A9 9 0 1 0 20.500 16 8 8 0 0 1 16 3.500z";
+I.indent = "M3 5h18M11 12h10M3 19h18M3 9l4 3-4 3";
+I.outdent = "M3 5h18M11 12h10M3 19h18M7 9l-4 3 4 3";
+var INSIDE = ["period", "dreams"];
 var TABS = [["tracker", "tracker"], ["todo", "to-dos"], ["dates", "dates"], ["projects", "projects"], ["settings", "settings"]];
 var view = "tracker";
 var pads = /* @__PURE__ */ new Map();
@@ -943,7 +977,7 @@ function go(v) {
   render();
 }
 function nav() {
-  $("#nav").replaceChildren(...TABS.map(([k, l]) => h("button", { type: "button", ariaCurrent: view === k ? "page" : null, onclick: () => go(k) }, icon(I[k]), h("span", {}, l))));
+  $("#nav").replaceChildren(...TABS.map(([k, l]) => h("button", { type: "button", ariaCurrent: view === k || k === "settings" && INSIDE.includes(view) ? "page" : null, onclick: () => go(k) }, icon(I[k]), h("span", {}, l))));
 }
 function render() {
   applyTheme();
@@ -951,7 +985,7 @@ function render() {
     nav();
     main.className = view;
   }
-  ({ tracker: drawTracker, todo: () => drawPage("page_todo", true), projects: () => drawPage("page_projects", false), dates: drawDates, settings: drawSettings })[view]();
+  ({ tracker: drawTracker, todo: () => drawPage("page_todo", true), projects: () => drawPage("page_projects", false), dates: () => drawList(LISTS.dates), dreams: () => drawList(LISTS.dreams), period: drawPeriod, settings: drawSettings })[view]();
   rendered = view;
 }
 function swap(...kids) {
@@ -1023,6 +1057,15 @@ function toolbar(onTrash) {
         toolbar(onTrash);
       } }, h("i", { style: { width: [5, 9, 15][i] + "px", height: [5, 9, 15][i] + "px" } })))
     );
+  }
+  if (m === "type" && (view === "todo" || view === "projects")) {
+    const go2 = (d) => () => {
+      const p = pads.values().next().value;
+      if (document.activeElement !== p.ta) p.ta.focus({ preventScroll: true });
+      p.indent(d);
+    };
+    const b = (l, ic, d) => h("button.tool.in", { type: "button", onpointerdown: (e) => e.preventDefault(), onclick: go2(d) }, icon(I[ic]), h("span", {}, l));
+    extra = h("div.row.sub", {}, b("indent", "indent", 1), b("move back", "outdent", -1));
   }
   $("#tools").replaceChildren(
     h(
@@ -1115,11 +1158,14 @@ document.addEventListener("keydown", (e) => {
 });
 var sheet;
 var holder;
+var SMALL = 0.9;
 function fit() {
   if (!sheet?.isConnected) return;
-  const cw = holder.clientWidth, s = view === "dates" ? Math.min(cw / W, 0.9) : cw / W;
-  sheet.style.width = cw / s + "px";
-  sheet.classList.toggle("wide", cw / s > 500);
+  const cw = holder.clientWidth, s = Math.min(cw / W, SMALL), list = view === "dates" || view === "dreams", w = list ? cw / s : W, left = list ? 0 : (cw - W * s) / 2;
+  sheet.style.width = w + "px";
+  sheet.style.left = left + "px";
+  sheet.classList.toggle("wide", w > 500);
+  holder.classList.toggle("framed", left > 1);
   sheet.style.transform = `scale(${s})`;
   holder.style.height = sheet.offsetHeight * s + "px";
 }
@@ -1202,21 +1248,17 @@ function purge(id) {
   remove(id);
 }
 var showPast = false;
-function drawDates() {
-  const all = [...docs].filter(([k, d]) => k.startsWith("date_") && d.date && !d.gone).map(([id, d]) => ({ id, ...d })).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : (a.made || 0) - (b.made || 0));
-  const T2 = today(), next = all.filter((d) => d.date >= T2), past = all.filter((d) => d.date < T2).reverse();
+var LISTS = {
+  dates: { pre: "date_", add: "add a date", none: "nothing coming up. use the plus to add a day." },
+  dreams: { pre: "dream_", add: "add a dream", none: "no dreams yet. use the plus to add the day, then write next to it.", newest: true }
+};
+var subhead = (title) => h("div.subhead", {}, h("button.sqb", { type: "button", ariaLabel: "back to settings", onclick: () => go("settings") }, icon(I.left)), h("h2", {}, title));
+function drawList(L) {
+  const dir = L.newest ? -1 : 1, all = [...docs].filter(([k, d]) => k.startsWith(L.pre) && d.date && !d.gone).map(([id, d]) => ({ id, ...d })).sort((a, b) => dir * (a.date < b.date ? -1 : a.date > b.date ? 1 : (a.made || 0) - (b.made || 0)));
+  const T2 = today(), next = L.newest ? all : all.filter((d) => d.date >= T2), past = L.newest ? [] : all.filter((d) => d.date < T2).reverse();
   if (rendered !== view) {
-    main.replaceChildren(mkSheet(h("div.list"), h("div.addrow", {}, h("button.plus", { type: "button", ariaLabel: "add a date", onclick: () => pickDate("add a date", T2, "add", (v) => {
-      const id = "date_" + uid();
-      patch(id, { date: v, made: Date.now() });
-      if (v < today()) showPast = true;
-      render();
-      setTimeout(() => {
-        const p = pads.get(id);
-        p?.el.scrollIntoView({ block: "center" });
-        tool.mode === "type" && p?.ta.focus({ preventScroll: true });
-      }, 50);
-    }) }, icon(I.plus))), h("div.pastbox")));
+    const plus = h("div.addrow", {}, h("button.plus", { type: "button", ariaLabel: L.add, onclick: (e) => newDay(e.currentTarget, L) }, icon(I.plus)));
+    main.replaceChildren(...[L.newest && subhead("dream journal"), mkSheet(L.newest && plus, h("div.list" + (L.newest ? ".top" : "")), !L.newest && plus, h("div.pastbox"))].filter(Boolean));
     curTrash = null;
     toolbar(null);
   }
@@ -1246,7 +1288,7 @@ function drawDates() {
   const list = main.querySelector(".list"), pb = main.querySelector(".pastbox");
   list.querySelector(".none")?.remove();
   fill(list, next);
-  if (!next.length) list.append(h("p.none", {}, "nothing coming up. use the plus to add a day."));
+  if (!next.length) list.append(h("p.none", {}, L.none));
   if (!pb.firstChild) pb.append(h("button.fold", { type: "button", onclick: () => {
     showPast = !showPast;
     render();
@@ -1262,6 +1304,42 @@ function drawDates() {
   fit();
   refreshUndo();
 }
+function addDay(L, v) {
+  const id = L.pre + uid();
+  patch(id, { date: v, made: Date.now() });
+  if (!L.newest && v < today()) showPast = true;
+  render();
+  setTimeout(() => {
+    const p = pads.get(id);
+    p?.el.scrollIntoView({ block: "center" });
+    if (tool.mode === "type") p?.ta.focus({ preventScroll: true });
+  }, 50);
+}
+function newDay(plus, L) {
+  const ask1 = () => {
+    const d = pickDate(L.add, today(), "add", (v) => addDay(L, v));
+    try {
+      d.querySelector("input").showPicker();
+    } catch {
+    }
+  };
+  if (/iP(hone|ad|od)/.test(navigator.userAgent) || navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1) return ask1();
+  plus.parentNode.querySelector("input")?.remove();
+  const i = h("input.ghost", { type: "date", tabIndex: -1, ariaHidden: "true", onchange: () => {
+    const v = i.value;
+    if (v) {
+      i.remove();
+      addDay(L, v);
+    }
+  } });
+  plus.after(i);
+  try {
+    i.showPicker();
+  } catch {
+    i.remove();
+    ask1();
+  }
+}
 function pickDate(title, val, ok, f, more = []) {
   const i = h("input", { type: "date", value: val, ariaLabel: "day", required: true });
   const d = ask(title, h("div.field", {}, i), [...more, [ok, () => i.value ? f(i.value) : false, ".go"]]);
@@ -1273,7 +1351,7 @@ function editDate(id) {
     patch(id, { date: v });
   }, [["throw away", () => {
     patch(id, { gone: Date.now() });
-    toast("date thrown away", "undo", () => patch(id, { gone: DEL }));
+    toast("thrown away", "undo", () => patch(id, { gone: DEL }));
   }]]);
 }
 var edit = false;
@@ -1444,7 +1522,7 @@ function drawSettings() {
   const s = set(), T2 = today(), th = themes(), cur = th[s.theme] ? s.theme : "spring";
   const sec = (t, ...k) => h("section", {}, h("h2", {}, t), ...k);
   const check = (l, key, hint) => h("label.check", {}, h("input", { type: "checkbox", checked: !!s[key], dataset: { k: key }, onchange: (e) => patch("settings", { [key]: e.target.checked }) }), h("span", {}, l, hint && h("small", {}, hint)));
-  const trash = [...docs].flatMap(([id, d]) => id.startsWith("trash_") ? [{ id, at: d.at, l: d.kind === "page_todo" ? "to-do page" : "project page", t: d.text, back: () => restorePage(id), kill: () => purge(id) }] : id.startsWith("date_") && d.gone ? [{ id, at: d.gone, l: nice(d.date), t: getText(id).text, back: () => patch(id, { gone: DEL }), kill: () => purge(id) }] : []).concat(habits(true).filter((v) => v.gone).map((v) => ({ id: v.id, at: v.gone, l: "habit", t: v.name, back: () => patch("habits", { h: { [v.id]: { gone: DEL } } }), kill: () => patch("habits", { h: { [v.id]: DEL } }) }))).sort((a, b) => b.at - a.at);
+  const trash = [...docs].flatMap(([id, d]) => id.startsWith("trash_") ? [{ id, at: d.at, l: d.kind === "page_todo" ? "to-do page" : "project page", t: d.text, back: () => restorePage(id), kill: () => purge(id) }] : (id.startsWith("date_") || id.startsWith("dream_")) && d.gone ? [{ id, at: d.gone, l: (id.startsWith("dream_") ? "dream, " : "") + nice(d.date), t: getText(id).text, back: () => patch(id, { gone: DEL }), kill: () => purge(id) }] : []).concat(habits(true).filter((v) => v.gone).map((v) => ({ id: v.id, at: v.gone, l: "habit", t: v.name, back: () => patch("habits", { h: { [v.id]: { gone: DEL } } }), kill: () => patch("habits", { h: { [v.id]: DEL } }) }))).sort((a, b) => b.at - a.at);
   swap(h(
     "div.wrap",
     {},
@@ -1461,7 +1539,7 @@ function drawSettings() {
       theming && themeForm(THEMES[cur] ? null : cur),
       check("dark mode", "dark")
     ),
-    sec("period tracker", period(T2)),
+    h("section.apps", {}, [["period", "drop", "period tracker"], ["dreams", "moon", "dream journal"]].map(([v, ic, l]) => h("button.app", { type: "button", onclick: () => go(v) }, h("span", {}, icon(I[ic])), l))),
     sec("tracker", h("label.check", {}, h("select", { dataset: { k: "start" }, onchange: (e) => {
       patch("settings", { start: +e.target.value });
       e.target.blur();
@@ -1529,7 +1607,15 @@ function cycle(starts, T2) {
   };
   return { gaps: gaps.length, len, next, phase, day: last && last <= T2 ? diff(last, T2) + 1 : 0 };
 }
+function drawPeriod() {
+  swap(subhead("period tracker"), h("div.wrap", {}, period(today())));
+}
 function period(T2) {
+  const spot = get("period").p || {}, mark = (k, v) => {
+    patch("period", { [k]: { [perSel]: v ? DEL : 1 } });
+    perSel = null;
+    force();
+  };
   perM ||= T2.slice(0, 7);
   const st = Object.keys(get("period").s || {}).sort(), C = cycle(st, T2), [y, m] = perM.split("-").map(Number), first = (new Date(y, m - 1, 1).getDay() + 6) % 7, n = new Date(y, m, 0).getDate();
   const mv = (k) => {
@@ -1549,19 +1635,15 @@ function period(T2) {
     h("p", {}, line),
     h("div.month", {}, h("button.sqb", { type: "button", ariaLabel: "month before", onclick: () => mv(-1) }, icon(I.left)), h("h3", {}, `${MONL[m - 1]} ${y}`), h("button.sqb", { type: "button", ariaLabel: "month after", onclick: () => mv(1) }, icon(I.right))),
     h("div.cal", {}, ["m", "t", "w", "t", "f", "s", "s"].map((d) => h("small", {}, d)), Array.from({ length: first }, () => h("span")), Array.from({ length: n }, (_, i) => {
-      const d = `${perM}-${String(i + 1).padStart(2, "0")}`, p = C.phase(d);
+      const d = `${perM}-${String(i + 1).padStart(2, "0")}`, p = spot[d] ? "spotting" : C.phase(d);
       return h("button" + (p ? "." + p : "") + (d === C.next ? ".next" : "") + (st.includes(d) ? ".startd" : "") + (d === T2 ? ".now" : ""), { type: "button", dataset: { k: d }, ariaPressed: String(perSel === d), ariaLabel: nice(d) + (p ? ", " + p : "") + (d === C.next ? ", next one expected" : ""), disabled: d > T2 && d !== C.next, onclick: () => {
         perSel = perSel === d ? null : d;
         force();
         main.querySelector(`[data-k="${d}"]`)?.focus({ preventScroll: true });
       } }, String(i + 1));
     })),
-    perSel && perSel <= T2 && btn(st.includes(perSel) ? `remove the start on ${nice(perSel)}` : `period started on ${nice(perSel)}`, () => {
-      patch("period", { s: { [perSel]: st.includes(perSel) ? DEL : 1 } });
-      perSel = null;
-      force();
-    }, { cls: ".solid" }),
-    C.len ? h("div.legend", {}, ["period", "follicular", "ovulation", "luteal"].map((p) => h("span", {}, h("i." + p), p))) : null,
+    h("div.mark", {}, perSel && perSel <= T2 ? [btn(st.includes(perSel) ? `remove start on ${nice(perSel)}` : `period started ${nice(perSel)}`, () => mark("s", st.includes(perSel)), { cls: ".pstart" }), btn(spot[perSel] ? "remove light spotting" : "light spotting", () => mark("p", spot[perSel]), { cls: ".pspot" })] : h("p.hint", {}, "tap a day to mark a period start or light spotting.")),
+    st.length || Object.keys(spot).length ? h("div.legend", {}, ["period", "spotting", ...C.len ? ["follicular", "ovulation", "luteal"] : []].map((p) => h("span", {}, h("i." + p), p === "spotting" ? "light spotting" : p))) : null,
     C.len ? h("p.hint", {}, "phases and dates are estimates from your averages.") : null
   );
 }
