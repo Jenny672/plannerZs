@@ -110,3 +110,9 @@ body:not([data-mode=type]) .cross{pointer-events:none}
 .list.top{border-top:1.5px solid var(--dim)}.addrow{position:relative}.ghost{position:absolute;left:20px;top:18px;width:48px!important;height:48px;opacity:0;pointer-events:none;padding:0!important}
 .apps{display:flex;gap:18px;flex-wrap:wrap}.wrap section.apps>*+*{margin-top:0}.app{width:104px;display:flex;flex-direction:column;align-items:center;gap:8px;font-size:14px;text-align:center}.app span{width:88px;height:88px;border:1.5px solid var(--ink);display:grid;place-items:center}.app .ic{width:42px;height:42px;stroke-width:1.2}.app:hover span{background:var(--band)}
 @media(min-width:700px){.tracker>*,.settings>*,main.period>*,.dreams>.subhead{zoom:.9}}
+#wall{position:fixed;inset:0;z-index:-1;background:center/cover no-repeat;display:none}#wall.repeat{background-size:auto;background-repeat:repeat}.desk{display:none}
+@media(min-width:700px) and (hover:hover) and (pointer:fine){#wall{display:block}.wrap>.desk{display:block}}
+.opac{display:flex;align-items:center;gap:14px}.opac input{flex:1;accent-color:var(--deep);height:30px;min-width:0}.opac b{width:46px;text-align:right}
+.mirror .hd span{background:color-mix(in srgb,var(--b) 70%,var(--base));box-shadow:0 0 0 4px color-mix(in srgb,var(--b) 70%,var(--base));-webkit-box-decoration-break:clone;box-decoration-break:clone}
+:root[data-dark="1"] .mirror .hd span{background:color-mix(in srgb,var(--b) 38%,var(--base));box-shadow:0 0 0 4px color-mix(in srgb,var(--b) 38%,var(--base))}
+.float{gap:8px}

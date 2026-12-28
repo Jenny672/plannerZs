@@ -71,12 +71,14 @@ function remove(id) {
 }
 var T = /* @__PURE__ */ new Map();
 var textKey = "planner-text-local";
+var mark = (n) => String.fromCharCode(57344 + n);
+var marks = (l) => l.charCodeAt(0) - 57344;
 var pack = (d) => {
-  const x = new Set(d.x || []);
-  return (d.text || "").split("\n").map((l, i) => (x.has(i) ? "" : "") + l);
+  const x = new Set(d.x || []), h2 = new Set(d.h || []);
+  return (d.text || "").split("\n").map((l, i) => mark((x.has(i) ? 1 : 0) + (h2.has(i) ? 2 : 0)) + l);
 };
-var unpack = (a) => ({ text: a.map((l) => l.slice(1)).join("\n"), x: a.flatMap((l, i) => l[0] === "" ? [i] : []) });
-var same = (a, b) => (a.text || "") === (b.text || "") && (a.x || []).join() === (b.x || []).join();
+var unpack = (a) => ({ text: a.map((l) => l.slice(1)).join("\n"), x: a.flatMap((l, i) => marks(l) & 1 ? [i] : []), h: a.flatMap((l, i) => marks(l) & 2 ? [i] : []) });
+var same = (a, b) => (a.text || "") === (b.text || "") && (a.x || []).join() === (b.x || []).join() && (a.h || []).join() === (b.h || []).join();
 function matches(a, b) {
   let s = 0;
   while (s < a.length && s < b.length && a[s] === b[s]) s++;
@@ -110,7 +112,7 @@ function merge3(base, a, b) {
       const u = l.slice(1), v = cb[q].slice(1);
       return u.startsWith(v) || v.startsWith(u);
     }))
-      out.push(...ca.map((l, q) => (l[0] === "" || cb[q][0] === "" ? "" : "") + (l.length >= cb[q].length ? l : cb[q]).slice(1)));
+      out.push(...ca.map((l, q) => mark(marks(l) | marks(cb[q])) + (l.length >= cb[q].length ? l : cb[q]).slice(1)));
     else {
       const only = (l) => l.slice(1) !== "";
       out.push(...ca, ...cb.filter((l) => only(l) && !ca.includes(l) && !co.includes(l)));
@@ -123,12 +125,12 @@ function merge3(base, a, b) {
   }
   return unpack(out);
 }
-var snap = (d) => ({ text: d.text || "", x: d.x || [], n: d.n || 0 });
+var snap = (d) => ({ text: d.text || "", x: d.x || [], h: d.h || [], n: d.n || 0 });
 function entry(id) {
   let e = T.get(id);
   if (!e) {
     const b = snap(get(id));
-    e = { base: b, cur: { text: b.text, x: b.x }, dirty: false, busy: false };
+    e = { base: b, cur: { text: b.text, x: b.x, h: b.h }, dirty: false, busy: false };
     T.set(id, e);
   }
   return e;
@@ -145,10 +147,10 @@ function persistText() {
   }
 }
 var timers = /* @__PURE__ */ new Map();
-function setText(id, text, x) {
+function setText(id, text, x = [], h2 = []) {
   const e = entry(id);
-  if (same(e.cur, { text, x })) return;
-  e.cur = { text, x };
+  if (same(e.cur, { text, x, h: h2 })) return;
+  e.cur = { text, x, h: h2 };
   e.dirty = true;
   persistText();
   clearTimeout(timers.get(id));
@@ -159,7 +161,7 @@ async function push(id) {
   const e = T.get(id);
   if (!e || !e.dirty || e.busy || !backend) return;
   if (!backend.tx) {
-    patch(id, { text: e.cur.text, x: e.cur.x, n: e.base.n + 1 });
+    patch(id, { text: e.cur.text, x: e.cur.x, h: e.cur.h || [], n: e.base.n + 1 });
     e.base = snap(get(id));
     e.dirty = false;
     persistText();
@@ -173,11 +175,11 @@ async function push(id) {
       const rem = snap(r);
       let cur = e.cur;
       if (rem.n !== e.base.n) cur = merge3(e.base, cur, rem);
-      sent = { from: e.cur, text: cur.text, x: cur.x, n: rem.n + 1 };
-      return { text: sent.text, x: sent.x, n: sent.n };
+      sent = { from: e.cur, text: cur.text, x: cur.x, h: cur.h || [], n: rem.n + 1 };
+      return { text: sent.text, x: sent.x, h: sent.h, n: sent.n };
     });
-    const w = { text: sent.text, x: sent.x, n: sent.n };
-    e.cur = same(e.cur, sent.from) ? { text: w.text, x: w.x } : same(sent.from, w) ? e.cur : merge3(sent.from, e.cur, w);
+    const w = { text: sent.text, x: sent.x, h: sent.h, n: sent.n };
+    e.cur = same(e.cur, sent.from) ? { text: w.text, x: w.x, h: w.h } : same(sent.from, w) ? e.cur : merge3(sent.from, e.cur, w);
     e.base = w;
     e.dirty = !same(e.cur, w);
   } catch (err) {
@@ -199,7 +201,7 @@ function remoteText(id) {
   if (!e || e.busy || !d) return;
   const r = snap(d);
   if (r.n <= e.base.n) return;
-  e.cur = e.dirty ? merge3(e.base, e.cur, r) : { text: r.text, x: r.x };
+  e.cur = e.dirty ? merge3(e.base, e.cur, r) : { text: r.text, x: r.x, h: r.h };
   e.base = r;
   e.dirty = !same(e.cur, r);
   persistText();
@@ -308,10 +310,10 @@ function exportAll() {
 }
 function importAll(o) {
   for (const id in o) {
-    const { text, x, n, ...rest } = o[id];
+    const { text, x, h: h2, n, ...rest } = o[id];
     patch(id, rest);
     if (text !== void 0) {
-      setText(id, text, x || []);
+      setText(id, text, x || [], h2 || []);
     }
   }
 }
@@ -432,10 +434,10 @@ function recordText(page, before, after, ink, join) {
 function reverse(o) {
   const r = commit(o.page, o.add, o.del, false);
   if (o.text) {
-    const cur = getText(o.page), { before, after } = o.text, same2 = cur.text === after.text && cur.x.join() === after.x.join();
+    const cur = getText(o.page), { before, after } = o.text, same2 = cur.text === after.text && cur.x.join() === after.x.join() && (cur.h || []).join() === (after.h || []).join();
     const res = same2 ? before : merge3(after, cur, before);
-    setText(o.page, res.text, res.x);
-    r.text = { before: { text: cur.text, x: cur.x }, after: res };
+    setText(o.page, res.text, res.x, res.h);
+    r.text = { before: cur, after: getText(o.page) };
   }
   return r;
 }
@@ -469,6 +471,7 @@ var Pad = class {
     this.tops = [];
     this.lines = [""];
     this.x = /* @__PURE__ */ new Set();
+    this.heads = /* @__PURE__ */ new Set();
     this.paths = /* @__PURE__ */ new Map();
     this.ta.addEventListener("input", (e) => {
       if (e.inputType === "insertLineBreak") this.keepIndent();
@@ -522,20 +525,27 @@ var Pad = class {
   typed(rec = true, join = false) {
     const before = getText(this.id);
     let moved = {};
-    const old = this.lines, neu = this.ta.value.split("\n"), oldTops = this.tops, ox = this.x;
+    const old = this.lines, neu = this.ta.value.split("\n"), oldTops = this.tops;
     let p = 0;
     while (p < old.length && p < neu.length && old[p] === neu[p]) p++;
     let s = 0;
     while (s < old.length - p && s < neu.length - p && old[old.length - 1 - s] === neu[neu.length - 1 - s]) s++;
-    const x = /* @__PURE__ */ new Set();
-    ox.forEach((i) => {
-      if (i < p) x.add(i);
-      else if (i >= old.length - s) x.add(i + neu.length - old.length);
-      else if (i < neu.length - s && neu[i].trim()) x.add(i);
-    });
+    const carry = (o) => {
+      const x2 = /* @__PURE__ */ new Set();
+      o.forEach((i) => {
+        if (i < p) x2.add(i);
+        else if (i >= old.length - s) x2.add(i + neu.length - old.length);
+        else if (i < neu.length - s && neu[i].trim()) x2.add(i);
+      });
+      return x2;
+    };
+    const x = carry(this.x), heads = carry(this.heads);
     const split = old.length - s - p === 1 && neu.length - s - p === 2 && [neu[p + 1], neu[p + 1].trimStart()].some((l) => old[p] === neu[p] + l) && neu[p + 1].length > neu[p].length;
-    if (split && x.delete(p)) x.add(p + 1);
+    if (split) {
+      for (const q of [x, heads]) if (q.delete(p)) q.add(p + 1);
+    }
     this.x = x;
+    this.heads = heads;
     this.lines = neu;
     this.layout();
     if (split) {
@@ -545,10 +555,14 @@ var Pad = class {
       const from = oldTops[old.length - s], dy = this.tops[neu.length - s] - from;
       if (dy) moved = this.shift(from - 4, dy);
     }
-    const after = { text: this.ta.value, x: [...this.x].sort((a, b) => a - b) };
+    const after = this.now();
     if (rec) recordText(this.id, before, after, moved, join);
-    setText(this.id, after.text, after.x);
+    setText(this.id, after.text, after.x, after.h);
     this.showCaret();
+  }
+  now() {
+    const up = (s) => [...s].sort((a, b) => a - b);
+    return { text: this.ta.value, x: up(this.x), h: up(this.heads) };
   }
   shift(from, dy) {
     const add2 = {};
@@ -570,11 +584,12 @@ var Pad = class {
         d.replaceChildren(t.slice(0, w), h("span", {}, t.slice(w)));
       }
       d.classList.toggle("x", this.x.has(i));
+      d.classList.toggle("hd", this.heads.has(i));
     });
     this.tops = [...m.children].map((d) => d.offsetTop);
     this.textBottom = m.lastChild.offsetTop + m.lastChild.offsetHeight;
     if (this.cross) {
-      const want = this.lines.flatMap((l, i) => l.trim() ? [i] : []), b = this.boxes;
+      const want = this.lines.flatMap((l, i) => l.trim() && !this.heads.has(i) ? [i] : []), b = this.boxes;
       while (b.children.length > want.length) b.lastChild.remove();
       while (b.children.length < want.length) b.append(h("button.cross", { type: "button", role: "checkbox", onpointerdown: (e) => e.preventDefault(), onclick: (e) => this.toggle(+e.currentTarget.dataset.i) }, h("i")));
       want.forEach((i, k) => {
@@ -588,12 +603,52 @@ var Pad = class {
     this.size();
   }
   toggle(i) {
+    this.marked(() => this.x.has(i) ? this.x.delete(i) : this.x.add(i));
+  }
+  highlight() {
+    const t = this.ta, at = (p) => t.value.slice(0, p).split("\n").length - 1, rows = [];
+    for (let i = at(t.selectionStart); i <= at(t.selectionEnd); i++) if (this.lines[i]?.trim()) rows.push(i);
+    if (!rows.length) return false;
+    const off = rows.every((i) => this.heads.has(i));
+    this.marked(() => rows.forEach((i) => {
+      if (off) this.heads.delete(i);
+      else {
+        this.heads.add(i);
+        this.x.delete(i);
+      }
+    }));
+    return true;
+  }
+  marked(change, add2 = {}) {
     const before = getText(this.id);
-    this.x.has(i) ? this.x.delete(i) : this.x.add(i);
+    change();
     this.layout();
-    undos.push({ page: this.id, text: { before, after: { text: this.ta.value, x: [...this.x].sort((a, b) => a - b) } }, add: {}, del: [] });
+    const after = this.now();
+    undos.push({ page: this.id, text: { before, after }, add: add2, del: [] });
     redos = [];
-    setText(this.id, this.ta.value, [...this.x].sort((a, b) => a - b));
+    setText(this.id, after.text, after.x, after.h);
+  }
+  /* highlighter drawn on this page before it became text only: turn it into highlighted lines */
+  adoptInk() {
+    const rows = [], gone = [];
+    this.paths.forEach((o, sid) => {
+      if (o.s.k !== "h") return;
+      const b = box(o.s.p), y = (b[1] + b[3]) / 2;
+      const i = this.lines.findIndex((l, k) => l.trim() && y >= this.tops[k] && y < (this.tops[k + 1] ?? this.textBottom));
+      if (i >= 0) {
+        rows.push(i);
+        gone.push(sid);
+      }
+    });
+    if (!gone.length) return;
+    const ink = commit(this.id, {}, gone, false).add;
+    this.marked(() => rows.forEach((i) => {
+      this.heads.add(i);
+      this.x.delete(i);
+    }), ink);
+  }
+  clearInk() {
+    commit(this.id, {}, [...this.paths.keys()]);
   }
   inkBottom() {
     let b = 0;
@@ -635,7 +690,7 @@ var Pad = class {
   /* ---- pull in whatever the store holds ---- */
   sync() {
     const t = getText(this.id);
-    if (t.text !== this.ta.value || t.x.join() !== [...this.x].sort((a, b) => a - b).join() || !this.tops.length) {
+    if (t.text !== this.ta.value || t.x.join() !== this.now().x.join() || (t.h || []).join() !== this.now().h.join() || !this.tops.length) {
       const o = this.ta.value, n = t.text;
       if (o !== n) {
         const foc = document.activeElement === this.ta;
@@ -648,6 +703,7 @@ var Pad = class {
       }
       this.lines = n.split("\n");
       this.x = new Set(t.x);
+      this.heads = new Set(t.h || []);
       this.layout();
     }
     const cur = strokesOf(this.id);
@@ -821,7 +877,7 @@ var Pad = class {
       this.typed(true, k > 0);
     });
   }
-  append(text, x, strokes) {
+  append(text, x, strokes, heads = []) {
     let start = 0, dy = 0;
     if (!this.empty()) {
       const bottom = Math.max(this.textBottom, this.inkBottom()), t = this.ta.value.replace(/\n+$/, "");
@@ -834,7 +890,7 @@ var Pad = class {
       text = t + "\n".repeat(gap + 1) + text;
     }
     const nx = [...this.x, ...x.map((i) => i + start)];
-    setText(this.id, text, nx);
+    setText(this.id, text, nx, [...this.heads, ...heads.map((i) => i + start)]);
     const add2 = {};
     strokes.forEach(([v], sid) => {
       const s = dec(v);
@@ -894,6 +950,64 @@ function applyTheme() {
     localStorage.setItem("planner-look", JSON.stringify({ c: t.c, dark }));
   } catch {
   }
+}
+var wallId = () => "wall_" + (themes()[set().theme] ? set().theme : "spring");
+var wallNow = "";
+function applyWall() {
+  const w = get(wallId()), e = $("#wall"), key = w.img ? wallId() + w.at : "";
+  if (key !== wallNow) {
+    wallNow = key;
+    e.style.backgroundImage = w.img ? `url("${w.img}")` : "";
+  }
+  e.hidden = !w.img;
+  e.style.opacity = w.o ?? 0.6;
+  e.classList.toggle("repeat", !!w.rep);
+}
+function chooseWall() {
+  const id = wallId(), i = h("input", { type: "file", accept: "image/*", onchange: async () => {
+    const url = URL.createObjectURL(i.files[0]), im = new Image();
+    im.src = url;
+    try {
+      await im.decode();
+      let img = "", side = 2200, q = 0.86;
+      do {
+        const k = Math.min(1, side / Math.max(im.naturalWidth, im.naturalHeight)), c = h("canvas", { width: Math.max(1, Math.round(im.naturalWidth * k)), height: Math.max(1, Math.round(im.naturalHeight * k)) }), g = c.getContext("2d");
+        g.fillStyle = "#fff";
+        g.fillRect(0, 0, c.width, c.height);
+        g.drawImage(im, 0, 0, c.width, c.height);
+        img = c.toDataURL("image/jpeg", q);
+        side *= 0.85;
+        q = Math.max(0.7, q - 0.04);
+      } while (img.length > 85e4);
+      patch(id, { img, at: Date.now() });
+    } catch {
+      toast("that image could not be opened. try a jpg or png.");
+    }
+    URL.revokeObjectURL(url);
+  } });
+  i.click();
+}
+function wallSettings() {
+  const id = wallId(), w = get(id), pc = (v) => Math.round(v * 100) + "%", out = h("b", {}, pc(w.o ?? 0.6));
+  return h(
+    "section.desk",
+    {},
+    h("h2", {}, "wallpaper"),
+    h("p.hint", {}, "sits behind the planner on your laptop. each theme has its own."),
+    h("div.row", {}, btn(w.img ? "change image" : "choose an image", chooseWall), w.img && btn("remove", () => {
+      const old = { ...w };
+      remove(id);
+      toast("wallpaper removed", "undo", () => patch(id, old));
+    })),
+    w.img && h("label.opac", {}, "opacity", h("input", { type: "range", min: 5, max: 100, value: Math.round((w.o ?? 0.6) * 100), oninput: (e) => {
+      $("#wall").style.opacity = e.target.value / 100;
+      out.textContent = e.target.value + "%";
+    }, onchange: (e) => {
+      patch(id, { o: e.target.value / 100 });
+      e.target.blur();
+    } }), out),
+    w.img && h("label.check", {}, h("input", { type: "checkbox", checked: !!w.rep, dataset: { k: "rep" }, onchange: (e) => patch(id, { rep: e.target.checked }) }), "repeat it as a pattern")
+  );
 }
 var btn = (label, onclick, o = {}) => h("button.btn" + (o.cls || ""), { type: "button", onclick, ...o.p }, o.icon && icon(o.icon), label);
 var toastT;
@@ -962,6 +1076,7 @@ function go(v) {
   document.activeElement?.blur?.();
   view = v;
   pads = /* @__PURE__ */ new Map();
+  if (v === "todo") tool.mode = document.body.dataset.mode = "type";
   resetUndo();
   rendered = "";
   stats = false;
@@ -981,6 +1096,7 @@ function nav() {
 }
 function render() {
   applyTheme();
+  applyWall();
   if (rendered !== view) {
     nav();
     main.className = view;
@@ -1058,6 +1174,7 @@ function toolbar(onTrash) {
       } }, h("i", { style: { width: [5, 9, 15][i] + "px", height: [5, 9, 15][i] + "px" } })))
     );
   }
+  let edits = null;
   if (m === "type" && (view === "todo" || view === "projects")) {
     const go2 = (d) => () => {
       const p = pads.values().next().value;
@@ -1065,16 +1182,19 @@ function toolbar(onTrash) {
       p.indent(d);
     };
     const b = (l, ic, d) => h("button.tool.in", { type: "button", onpointerdown: (e) => e.preventDefault(), onclick: go2(d) }, icon(I[ic]), h("span", {}, l));
-    extra = h("div.row.sub", {}, b("indent", "indent", 1), b("move back", "outdent", -1));
+    edits = [b("indent", "indent", 1), b("move back", "outdent", -1)];
+    if (view === "projects") extra = h("div.row.sub", {}, edits);
+    else edits.push(h("button.tool.in", { type: "button", onpointerdown: (e) => e.preventDefault(), onclick: () => {
+      const p = pads.values().next().value;
+      if (document.activeElement !== p.ta) p.ta.focus({ preventScroll: true });
+      if (!p.highlight()) toast("put the cursor on a line first");
+    } }, icon(I.hl), h("span", {}, "highlight")));
   }
   $("#tools").replaceChildren(
     h(
       "div.row",
       {},
-      t("type", "type", "type"),
-      t("pen", "brush", "pencil"),
-      t("hl", "highlight", "hl"),
-      t("eraser", "eraser", "eraser"),
+      view === "todo" ? edits : [t("type", "type", "type"), t("pen", "brush", "pencil"), t("hl", "highlight", "hl"), t("eraser", "eraser", "eraser")],
       h("span.gap"),
       small("undo", "undo", undo, !canUndo()),
       onTrash && small("throw this page away", "trash", onTrash)
@@ -1182,11 +1302,14 @@ function drawPage(id, cross) {
   if (rendered !== view) {
     const p = new Pad({ id, width: W, cross, full: true, scroller: main, onHeight: fit, label: cross ? "to-dos" : "projects" });
     pads.set(id, p);
-    main.replaceChildren(mkSheet(p.el), h("div.float", {}, cross ? btn("remove crossed out", () => {
+    main.replaceChildren(mkSheet(p.el), h("div.float", {}, cross && btn("remove old drawings", () => {
+      p.clearInk();
+      toast("drawings removed", "undo", undo);
+    }), cross ? btn("remove crossed out", () => {
       const t = getText(id), ink = strokesOf(id), n = t.x.length;
       p.clearCrossed();
       toast(n === 1 ? "1 line removed" : n + " lines removed", "undo", () => {
-        setText(id, t.text, t.x);
+        setText(id, t.text, t.x, t.h);
         const now = strokesOf(id);
         ink.forEach(([v, c], s) => {
           if (now.get(s)?.[0] !== v) patch(c, { s: { [s]: v } });
@@ -1208,8 +1331,13 @@ function drawPage(id, cross) {
     pads.get(id).sync();
     refreshUndo();
   }
-  const f = main.querySelector(".float");
-  if (f) f.hidden = !getText(id).x.length;
+  if (cross) {
+    const p = pads.get(id);
+    if (status.mode !== "cloud" || !status.fromCache) p.adoptInk();
+    const [a, b] = main.querySelectorAll(".float .btn");
+    a.hidden = !p.paths.size;
+    b.hidden = !getText(id).x.length;
+  }
 }
 var refreshUndo = () => {
   const u = $("#tools [aria-label=undo]");
@@ -1219,7 +1347,7 @@ function throwPage(p) {
   if (p.empty()) return toast("this page is already empty");
   const t = getText(p.id), id = "trash_" + uid(), kind = p.id;
   const done = () => {
-    patch(id, { kind, at: Date.now(), text: t.text, x: t.x });
+    patch(id, { kind, at: Date.now(), text: t.text, x: t.x, h: t.h || [] });
     docs.forEach((d, k) => {
       if (k.startsWith("ink_") && d.page === kind) patch(k, { page: id });
     });
@@ -1238,7 +1366,7 @@ function restorePage(id) {
   if (view !== target) go(target);
   const p = pads.get(t.kind), ink = strokesOf(id);
   p.sync();
-  p.append(t.text || "", t.x || [], ink);
+  p.append(t.text || "", t.x || [], ink, t.h || []);
   purge(id);
 }
 function purge(id) {
@@ -1539,6 +1667,7 @@ function drawSettings() {
       theming && themeForm(THEMES[cur] ? null : cur),
       check("dark mode", "dark")
     ),
+    wallSettings(),
     h("section.apps", {}, [["period", "drop", "period tracker"], ["dreams", "moon", "dream journal"]].map(([v, ic, l]) => h("button.app", { type: "button", onclick: () => go(v) }, h("span", {}, icon(I[ic])), l))),
     sec("tracker", h("label.check", {}, h("select", { dataset: { k: "start" }, onchange: (e) => {
       patch("settings", { start: +e.target.value });
@@ -1585,6 +1714,7 @@ function themeForm(existing) {
       }),
       !isNew && btn("delete theme", () => {
         patch("settings", { theme: "spring", themes: { [theming.id]: DEL } });
+        remove("wall_" + theming.id);
         theming = null;
         force();
       })
@@ -1611,7 +1741,7 @@ function drawPeriod() {
   swap(subhead("period tracker"), h("div.wrap", {}, period(today())));
 }
 function period(T2) {
-  const spot = get("period").p || {}, mark = (k, v) => {
+  const spot = get("period").p || {}, mark2 = (k, v) => {
     patch("period", { [k]: { [perSel]: v ? DEL : 1 } });
     perSel = null;
     force();
@@ -1642,7 +1772,7 @@ function period(T2) {
         main.querySelector(`[data-k="${d}"]`)?.focus({ preventScroll: true });
       } }, String(i + 1));
     })),
-    h("div.mark", {}, perSel && perSel <= T2 ? [btn(st.includes(perSel) ? `remove start on ${nice(perSel)}` : `period started ${nice(perSel)}`, () => mark("s", st.includes(perSel)), { cls: ".pstart" }), btn(spot[perSel] ? "remove light spotting" : "light spotting", () => mark("p", spot[perSel]), { cls: ".pspot" })] : h("p.hint", {}, "tap a day to mark a period start or light spotting.")),
+    h("div.mark", {}, perSel && perSel <= T2 ? [btn(st.includes(perSel) ? `remove start on ${nice(perSel)}` : `period started ${nice(perSel)}`, () => mark2("s", st.includes(perSel)), { cls: ".pstart" }), btn(spot[perSel] ? "remove light spotting" : "light spotting", () => mark2("p", spot[perSel]), { cls: ".pspot" })] : h("p.hint", {}, "tap a day to mark a period start or light spotting.")),
     st.length || Object.keys(spot).length ? h("div.legend", {}, ["period", "spotting", ...C.len ? ["follicular", "ovulation", "luteal"] : []].map((p) => h("span", {}, h("i." + p), p === "spotting" ? "light spotting" : p))) : null,
     C.len ? h("p.hint", {}, "phases and dates are estimates from your averages.") : null
   );
