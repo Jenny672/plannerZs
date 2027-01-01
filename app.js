@@ -405,16 +405,16 @@ var box = (p) => {
   }
   return [a, b, c, d];
 };
-function strokesOf(page) {
+function strokesOf(page2) {
   const m = /* @__PURE__ */ new Map();
   docs.forEach((d, id) => {
-    if (id.startsWith("ink_") && d.page === page) for (const s in d.s || {}) m.set(s, [d.s[s], id]);
+    if (id.startsWith("ink_") && d.page === page2) for (const s in d.s || {}) m.set(s, [d.s[s], id]);
   });
   return m;
 }
-function writeInk(page, add2, del) {
-  const cur = strokesOf(page), by = {};
-  const put = (id, s, v) => (by[id] ||= { page, s: {} }).s[s] = v;
+function writeInk(page2, add2, del) {
+  const cur = strokesOf(page2), by = {};
+  const put = (id, s, v) => (by[id] ||= { page: page2, s: {} }).s[s] = v;
   for (const s of del) {
     const c = cur.get(s);
     if (c && !(s in add2)) put(c[1], s, DEL);
@@ -427,7 +427,7 @@ function writeInk(page, add2, del) {
     }
     if (!chunk) {
       docs.forEach((d, id) => {
-        if (!chunk && id.startsWith("ink_") && d.page === page && JSON.stringify(d.s || {}).length < 25e4) chunk = id;
+        if (!chunk && id.startsWith("ink_") && d.page === page2 && JSON.stringify(d.s || {}).length < 25e4) chunk = id;
       });
       chunk ||= "ink_" + uid();
     }
@@ -442,26 +442,26 @@ var resetUndo = () => {
   undos = [];
   redos = [];
 };
-function commit(page, add2, del, rec = true) {
-  const cur = strokesOf(page), before = {};
+function commit(page2, add2, del, rec = true) {
+  const cur = strokesOf(page2), before = {};
   for (const s of del) if (cur.has(s)) before[s] = cur.get(s)[0];
   for (const s in add2) if (cur.has(s)) before[s] = cur.get(s)[0];
-  writeInk(page, add2, del);
-  const op = { page, add: before, del: Object.keys(add2).filter((s) => !(s in before)) };
+  writeInk(page2, add2, del);
+  const op = { page: page2, add: before, del: Object.keys(add2).filter((s) => !(s in before)) };
   if (rec) {
     undos.push(op);
     redos = [];
   }
   return op;
 }
-function recordText(page, before, after, ink, join) {
+function recordText(page2, before, after, ink, join) {
   const top = undos[undos.length - 1], now = Date.now();
-  if (top?.text && top.page === page && !redos.length && (join || top.open || now - top.at < 1e3 && !(after.text.split("\n").length > before.text.split("\n").length) && after.text.length > before.text.length === top.grow)) {
+  if (top?.text && top.page === page2 && !redos.length && (join || top.open || now - top.at < 1e3 && !(after.text.split("\n").length > before.text.split("\n").length) && after.text.length > before.text.length === top.grow)) {
     top.text.after = after;
     top.add = { ...ink, ...top.add };
     top.at = now;
     top.open = false;
-  } else undos.push({ page, text: { before, after }, add: ink, del: [], at: now, grow: after.text.length > before.text.length });
+  } else undos.push({ page: page2, text: { before, after }, add: ink, del: [], at: now, grow: after.text.length > before.text.length });
   redos = [];
 }
 function reverse(o) {
@@ -954,6 +954,9 @@ var I = {
   undo: "M9 4L3 10l6 6M3 10h17v9h-9",
   trash: "M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7"
 };
+I.lasso = "M7.5 16.5C4.5 15.500 3 13.500 3 11c0-4 4-7 9-7s9 3 9 7-4 7-9 7c-1 0-1.500 0-2.300-.2M9.700 17.800a2 2 0 1 1-2.200-1.800c1.200 0 2.200.8 2.200 2 0 1.500-1 2.700-3 3.500";
+I.redo = "M15 4l6 6-6 6M21 10H4v9h9";
+I.save = "M12 4v11M7 11l5 5 5-5M4 20h16";
 I.drop = "M12 3C9 8 6 11.500 6 15a6 6 0 0 0 12 0c0-3.500-3-7-6-12z";
 I.moon = "M16 3.500A9 9 0 1 0 20.500 16 8 8 0 0 1 16 3.500z";
 I.indent = "M3 5h18M11 12h10M3 19h18M3 9l4 3-4 3";
@@ -1010,7 +1013,7 @@ var stepper = (title, unit, step, { first, last } = {}) => h(
   h("button.sqb", { type: "button", ariaLabel: unit + " after", disabled: !!last, onclick: () => step(1) }, icon(I.right))
 );
 var subhead = (title, extra) => h("div.subhead", {}, h("button.sqb", { type: "button", ariaLabel: "back to settings", onclick: () => go("settings") }, icon(I.left)), h("h2", {}, title), extra);
-var INSIDE = ["period", "sleep", "dreams", "diary"];
+var INSIDE = ["period", "sleep", "dreams", "diary", "scribble"];
 var TABS = [["tracker", "tracker"], ["todo", "to-dos"], ["dates", "dates"], ["projects", "projects"], ["settings", "settings"]];
 function go(v) {
   document.activeElement?.blur?.();
@@ -1432,10 +1435,10 @@ function colorSliders() {
     if (i === 0) H = v;
     if (i === 1) s = v;
     if (i === 2) l = v;
-    paint();
+    paint2();
   } }));
   const wrap = h("div.sliders", {}, bars);
-  const paint = () => {
+  const paint2 = () => {
     tool.hex = toHex(H, s, l);
     wrap.style.setProperty("--h", H);
     wrap.style.setProperty("--s", s + "%");
@@ -1446,7 +1449,7 @@ function colorSliders() {
     } catch {
     }
   };
-  paint();
+  paint2();
   return wrap;
 }
 var toHex = (H, s, l) => {
@@ -1763,11 +1766,12 @@ function period(T2) {
 }
 
 // src/sleep.js
-var second = false;
+var dot = "sleep";
 var slDay = null;
 var oDay = null;
-var dots = () => h("div.dots", {}, [[false, "sleep tracker"], [true, "o tracker"]].map(([v, l]) => h("button" + (v ? ".o" : ""), { type: "button", ariaLabel: l, title: l, ariaPressed: String(second === v), dataset: { k: "dot" + v }, onclick: () => {
-  second = v;
+var legDay = null;
+var dots = () => h("div.dots", {}, ["sleep", "o", "leg"].map((v) => h("button." + v, { type: "button", ariaLabel: v + " tracker", title: v + " tracker", ariaPressed: String(dot === v), dataset: { k: "dot" + v }, onclick: () => {
+  dot = v;
   main.scrollTop = 0;
   force();
 } }, h("i"))));
@@ -1814,6 +1818,48 @@ var isFuture = (day, i) => {
   const now = /* @__PURE__ */ new Date(), last = iso(now), [d, k] = hourAt(day, i);
   return d > last || d === last && k > now.getHours();
 };
+function slideGrid(cells, first, usable, begin2, paint2, commit2) {
+  let from = null, to, v;
+  const show = () => cells.forEach((c, n) => {
+    const i = n + first;
+    from !== null && i >= Math.min(from, to) && i <= Math.max(from, to) && usable(i) ? paint2(c, i, v) : paint2(c, i);
+  });
+  const at = (e) => {
+    const c = document.elementFromPoint(e.clientX, e.clientY)?.closest?.(".hour");
+    return c && !c.disabled ? +c.dataset.i : null;
+  };
+  return {
+    onpointerdown: (e) => {
+      const i = at(e);
+      if (i === null || e.button) return;
+      from = to = i;
+      v = begin2(i);
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+      }
+      show();
+    },
+    onpointermove: (e) => {
+      if (from === null) return;
+      const i = at(e);
+      if (i !== null && i !== to) {
+        to = i;
+        show();
+      }
+    },
+    onpointerup: () => {
+      if (from === null) return;
+      const a = Math.min(from, to), b = Math.max(from, to);
+      from = null;
+      commit2(a, b, v);
+    },
+    onpointercancel: () => {
+      from = null;
+      show();
+    }
+  };
+}
 function fill(day, lo, hi, on2) {
   const ch = {};
   for (let i = lo; i <= hi; i++) if (!isFuture(day, i) && (on2 || part(day, i))) ch[i] = on2 ? 1 : DEL;
@@ -1859,7 +1905,7 @@ function timeField(label, day, st, end) {
 }
 function drawSleep() {
   const D = slDay ||= today(), own = stretches(D), cells = [];
-  const paint = (c, p) => {
+  const paint2 = (c, p) => {
     const whole = p && p[1] - p[0] === 60;
     c.classList.toggle("on", !!whole);
     c.style.background = p && !whole ? `linear-gradient(90deg, transparent ${p[0] / 0.6}%, var(--sl-soft) ${p[0] / 0.6}% ${p[1] / 0.6}%, transparent ${p[1] / 0.6}%)` : "";
@@ -1868,47 +1914,17 @@ function drawSleep() {
     const p = part(D, i), c = h("button.hour", { type: "button", disabled: isFuture(D, i), ariaPressed: String(!!p), ariaLabel: `${i < 0 ? "evening before, " : ""}${clock(i * 60)} to ${clock(i * 60 + 60)}`, dataset: { i, k: "hr" + i }, onclick: (e) => {
       if (!e.detail) fill(D, i, i, !p);
     } }, two((i + 24) % 24));
-    paint(c, p);
+    paint2(c, p);
     return cells[i + 6] = c;
   };
-  let from = null, to, on2;
-  const inRun = (i) => from !== null && i >= Math.min(from, to) && i <= Math.max(from, to) && !isFuture(D, i);
-  const show = () => cells.forEach((c, n) => paint(c, inRun(n - 6) ? on2 ? [0, 60] : null : part(D, n - 6)));
-  const at = (e) => {
-    const c = document.elementFromPoint(e.clientX, e.clientY)?.closest?.(".hour");
-    return c && !c.disabled ? +c.dataset.i : null;
-  };
-  const grid = h("div.hours", {
-    onpointerdown: (e) => {
-      const i = at(e);
-      if (i === null || e.button) return;
-      from = to = i;
-      on2 = !part(D, i);
-      try {
-        grid.setPointerCapture(e.pointerId);
-      } catch {
-      }
-      show();
-    },
-    onpointermove: (e) => {
-      if (from === null) return;
-      const i = at(e);
-      if (i !== null && i !== to) {
-        to = i;
-        show();
-      }
-    },
-    onpointerup: () => {
-      if (from === null) return;
-      const a = Math.min(from, to), b = Math.max(from, to);
-      from = null;
-      fill(D, a, b, on2);
-    },
-    onpointercancel: () => {
-      from = null;
-      show();
-    }
-  }, h("small", {}, "the evening before"), Array.from({ length: 6 }, (_, n) => cell(n - 6)), h("small", {}, nice(D)), Array.from({ length: 24 }, (_, n) => cell(n)));
+  const grid = h(
+    "div.hours",
+    slideGrid(cells, -6, (i) => !isFuture(D, i), (i) => !part(D, i), (c, i, on2) => paint2(c, on2 === void 0 ? part(D, i) : on2 ? [0, 60] : null), (a, b, on2) => fill(D, a, b, on2)),
+    h("small", {}, "the evening before"),
+    Array.from({ length: 6 }, (_, n) => cell(n - 6)),
+    h("small", {}, nice(D)),
+    Array.from({ length: 24 }, (_, n) => cell(n))
+  );
   const logged = /* @__PURE__ */ new Set();
   docs.forEach((d, id) => {
     if (id.startsWith("sleep_")) {
@@ -1992,10 +2008,283 @@ function drawO() {
     ]
   ));
 }
-views.sleep = () => second ? drawO() : drawSleep();
+var FEEL = ["freezing", "cold", "normal", "warm", "hot"];
+var feel = 1;
+function drawLeg() {
+  const last = iso(/* @__PURE__ */ new Date()), D = legDay ||= last, all = get("leg_" + D.slice(0, 7)).h?.[D.slice(8)] || {}, free = (i) => !isFuture(D, i);
+  const paint2 = (c, i, v = all[i]) => {
+    c.className = "hour" + (FEEL[v] ? " on " + FEEL[v] : "");
+    c.lastChild.textContent = FEEL[v] || "";
+  };
+  const put = (a, b, v) => {
+    const o = {};
+    for (let i = a; i <= b; i++) if (free(i)) o[i] = v === null ? DEL : v;
+    patch("leg_" + D.slice(0, 7), { h: { [D.slice(8)]: o } });
+  };
+  const next = (i) => all[i] === feel ? null : feel;
+  const cells = Array.from({ length: 24 }, (_, i) => {
+    const c = h("button.hour", { type: "button", disabled: !free(i), ariaLabel: `${clock(i * 60)} to ${clock(i * 60 + 60)}, ${FEEL[all[i]] || "not logged"}`, dataset: { i, k: "leg" + i }, onclick: (e) => {
+      if (!e.detail) put(i, i, next(i));
+    } }, two(i), h("small"));
+    paint2(c, i);
+    return c;
+  });
+  const log = [];
+  docs.forEach((d, id) => {
+    if (id.startsWith("leg_")) for (const k in d.h || {}) {
+      const s = Object.entries(d.h[k]);
+      if (s.length) log.push([id.slice(4) + "-" + k, s]);
+    }
+  });
+  log.sort(newestFirst);
+  swap(subhead("leg tracker", dots()), h(
+    "div.wrap",
+    {},
+    stepper(dayTitle(D), "day", (n) => {
+      legDay = add(D, n);
+      force();
+    }, { last: D >= last }),
+    h("div.hours.leg", slideGrid(cells, 0, free, next, paint2, put), cells),
+    h("div.feel", { role: "group", ariaLabel: "what to add" }, FEEL.map((f, v) => h("button." + f, { type: "button", ariaPressed: String(feel === v), dataset: { k: "feel" + v }, onclick: () => {
+      feel = v;
+      force();
+    } }, f))),
+    h("p.total", {}, "pick how it feels, then tap the hours or slide over them. the same one again clears it. empty hours just mean not logged."),
+    log.length > 0 && h(
+      "section.log",
+      {},
+      h("h3", {}, "days you logged"),
+      h("div.lrow.axis.day", { ariaHidden: "true" }, h("span"), h("div.strip", {}, ["0", "6", "12", "18"].map((x) => h("small", {}, x)))),
+      log.slice(0, 90).map(([d, s]) => {
+        const words = FEEL.filter((_, v) => s.some(([, x]) => x === v)).join(", ");
+        return h("button.lrow.day", { type: "button", ariaLabel: `${nice(d)}: ${words}`, dataset: { k: "ll" + d }, onclick: () => {
+          legDay = d;
+          main.scrollTop = 0;
+          force();
+        } }, h("span", {}, nice(d)), h("div.strip.line", {}, s.map(([i, v]) => h("i." + FEEL[v], { style: { left: i / 0.24 + "%", width: "4.2%" } }))), h("b", {}, s.length + " h"));
+      })
+    )
+  ));
+}
+var DRAW = { sleep: drawSleep, o: drawO, leg: drawLeg };
+views.sleep = () => DRAW[dot]();
 onLeave(() => {
-  second = false;
-  oDay = null;
+  dot = "sleep";
+  oDay = legDay = null;
+});
+
+// src/scribble.js
+var KEY = "planner-scribble";
+var WIDTH = [3, 8, 20];
+var steps = [];
+var undone = [];
+var tool2 = "lasso";
+var white = false;
+var size = 0;
+var page = null;
+try {
+  const s = JSON.parse(localStorage.getItem(KEY));
+  if (Array.isArray(s)) steps = s;
+} catch {
+}
+function trace(g, p, round) {
+  g.beginPath();
+  g.moveTo(p[0], p[1]);
+  if (!round) for (let i = 2; i < p.length; i += 2) g.lineTo(p[i], p[i + 1]);
+  else {
+    for (let i = 2; i < p.length - 2; i += 2) g.quadraticCurveTo(p[i], p[i + 1], (p[i] + p[i + 2]) / 2, (p[i + 1] + p[i + 3]) / 2);
+    g.lineTo(p[p.length - 2], p[p.length - 1] + 0.01);
+  }
+}
+function paint(g, s) {
+  const ink = s.e ? "#fff" : "#000";
+  if (s.c) {
+    g.fillStyle = "#fff";
+    g.fillRect(0, 0, 9999, 9999);
+    return;
+  }
+  trace(g, s.p, !!s.w);
+  if (s.w) {
+    g.lineCap = g.lineJoin = "round";
+    g.lineWidth = s.w;
+    g.strokeStyle = ink;
+    g.stroke();
+  } else {
+    g.closePath();
+    g.fillStyle = ink;
+    g.fill();
+  }
+}
+function open() {
+  const art = h("canvas", { ariaLabel: "drawing" }), line = h("canvas"), sheet2 = h("div.scrib", {}, art, line), bar = h("div.row");
+  const a = art.getContext("2d"), l = line.getContext("2d");
+  let pts = null, pid = null;
+  const redraw = () => {
+    paint(a, { c: 1 });
+    steps.forEach((s) => paint(a, s));
+  };
+  const live = () => {
+    l.clearRect(0, 0, 9999, 9999);
+    if (!pts) return;
+    if (tool2 === "pen") return paint(l, { p: pts, e: white, w: WIDTH[size] });
+    trace(l, pts);
+    l.lineWidth = 1.5;
+    l.setLineDash([]);
+    l.strokeStyle = "#fff";
+    l.stroke();
+    l.setLineDash([5, 4]);
+    l.strokeStyle = "#000";
+    l.stroke();
+    l.setLineDash([]);
+  };
+  const fit2 = () => {
+    const k = Math.max(2, devicePixelRatio || 1);
+    for (const [c, g] of [[art, a], [line, l]]) {
+      c.width = Math.round(sheet2.clientWidth * k);
+      c.height = Math.round(sheet2.clientHeight * k);
+      g.setTransform(k, 0, 0, k, 0, 0);
+    }
+    redraw();
+    live();
+  };
+  const changed = () => {
+    tools();
+    try {
+      localStorage.setItem(KEY, JSON.stringify(steps));
+    } catch {
+      toast("this drawing is too big to keep. save it as a picture.");
+    }
+  };
+  const act = {
+    undo() {
+      if (steps.length) {
+        undone.push(steps.pop());
+        redraw();
+        changed();
+      }
+    },
+    redo() {
+      if (undone.length) {
+        steps.push(undone.pop());
+        redraw();
+        changed();
+      }
+    },
+    clear() {
+      steps.push({ c: 1 });
+      undone = [];
+      redraw();
+      changed();
+    },
+    save() {
+      art.toBlob((b) => {
+        const u = URL.createObjectURL(b);
+        h("a", { href: u, download: "scribble.png" }).click();
+        setTimeout(() => URL.revokeObjectURL(u), 9e3);
+      });
+    },
+    flip() {
+      white = !white;
+      tools();
+    }
+  };
+  const tools = () => {
+    const pick = (k, ic) => h("button.tool", { type: "button", ariaPressed: String(tool2 === k), onclick: () => {
+      tool2 = k;
+      tools();
+    } }, icon(I[ic]), h("span", {}, k));
+    const sq = (l2, ic, f, off) => h("button.tool.sq", { type: "button", ariaLabel: l2, title: l2, disabled: !!off, onclick: f }, icon(I[ic]));
+    const last = steps[steps.length - 1];
+    bar.replaceChildren(
+      pick("pen", "pencil"),
+      pick("lasso", "lasso"),
+      h("button.sw", { type: "button", ariaLabel: white ? "colour: white" : "colour: black", title: "black or white", vars: { "--sw": white ? "#fff" : "#000" }, onclick: act.flip }),
+      h("button.dot", { type: "button", ariaLabel: "pen size: " + ["small", "medium", "large"][size], title: "pen size", style: { visibility: tool2 === "pen" ? "" : "hidden" }, onclick: () => {
+        size = (size + 1) % 3;
+        tools();
+      } }, h("i", { style: { width: [5, 10, 18][size] + "px", height: [5, 10, 18][size] + "px" } })),
+      h("span.gap"),
+      sq("undo", "undo", act.undo, !steps.length),
+      sq("redo", "redo", act.redo, !undone.length),
+      sq("clear the page", "trash", act.clear, !last || last.c),
+      sq("save as a picture", "save", act.save)
+    );
+  };
+  const put = (e) => {
+    const r = sheet2.getBoundingClientRect(), x = Math.round((e.clientX - r.left) * 10) / 10, y = Math.round((e.clientY - r.top) * 10) / 10, n = pts.length;
+    if (!n || Math.hypot(x - pts[n - 2], y - pts[n - 1]) >= 0.7) pts.push(x, y);
+  };
+  const stop = () => {
+    pts = pid = null;
+    live();
+  };
+  sheet2.addEventListener("pointerdown", (e) => {
+    if (pid !== null) {
+      if (e.pointerId !== pid) stop();
+      return;
+    }
+    if (e.button) return;
+    e.preventDefault();
+    pid = e.pointerId;
+    pts = [];
+    try {
+      sheet2.setPointerCapture(pid);
+    } catch {
+    }
+    put(e);
+    live();
+  });
+  sheet2.addEventListener("pointermove", (e) => {
+    if (e.pointerId !== pid) return;
+    const all = e.getCoalescedEvents?.() || [];
+    (all.length ? all : [e]).forEach(put);
+    live();
+  });
+  sheet2.addEventListener("pointerup", (e) => {
+    if (e.pointerId !== pid) return;
+    put(e);
+    const s = { p: pts, e: white ? 1 : 0 };
+    if (tool2 === "pen") s.w = WIDTH[size];
+    const keep = s.w || pts.length >= 6;
+    stop();
+    if (keep) {
+      steps.push(s);
+      undone = [];
+      paint(a, s);
+      changed();
+    }
+  });
+  sheet2.addEventListener("pointercancel", (e) => {
+    if (e.pointerId === pid) stop();
+  });
+  sheet2.addEventListener("contextmenu", (e) => e.preventDefault());
+  $("#tools").replaceChildren();
+  main.replaceChildren(subhead("scribble"), sheet2, h("div.sbar", {}, bar));
+  tools();
+  const ro = new ResizeObserver(fit2);
+  ro.observe(sheet2);
+  fit2();
+  return { act, close: () => ro.disconnect() };
+}
+document.addEventListener("keydown", (e) => {
+  if (ui.view !== "scribble" || !page || !(e.ctrlKey || e.metaKey)) return;
+  const k = e.key.toLowerCase();
+  if (k !== "z" && k !== "y") return;
+  e.preventDefault();
+  k === "y" || e.shiftKey ? page.act.redo() : page.act.undo();
+});
+views.scribble = () => {
+  if (ui.rendered !== "scribble") {
+    page?.close();
+    page = open();
+  }
+};
+onLeave(() => {
+  page?.close();
+  page = null;
+  undone = [];
+  const c = steps.map((s) => !!s.c).lastIndexOf(true);
+  if (c > 0) steps = steps.slice(c);
 });
 
 // src/settings.js
@@ -2039,7 +2328,7 @@ function drawSettings() {
       check("dark mode", "dark")
     ),
     wallSettings(),
-    h("section.apps", {}, [["period", "drop", "period tracker"], ["sleep", "sleep", "sleep tracker"], ["dreams", "moon", "dream journal"], ["diary", "sun", "diary"]].map(([v, ic, l]) => h("button.app", { type: "button", onclick: () => go(v) }, h("span", {}, icon(I[ic])), l))),
+    h("section.apps", {}, [["period", "drop", "period tracker"], ["sleep", "sleep", "sleep tracker"], ["dreams", "moon", "dream journal"], ["diary", "sun", "diary"], ["scribble", "lasso", "scribble"]].map(([v, ic, l]) => h("button.app", { type: "button", onclick: () => go(v) }, h("span", {}, icon(I[ic])), l))),
     sec("tracker", h("label.check", {}, h("select", { dataset: { k: "start" }, onchange: (e) => {
       patch("settings", { start: +e.target.value });
       e.target.blur();
