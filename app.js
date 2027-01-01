@@ -1016,7 +1016,7 @@ function toast(msg, act, fn) {
   t.replaceChildren(h("span", {}, msg), act ? btn(act, () => {
     t.hidden = true;
     fn();
-  }) : null);
+  }) : "");
   t.hidden = false;
   clearTimeout(toastT);
   toastT = setTimeout(() => t.hidden = true, 7e3);
@@ -1380,8 +1380,8 @@ function purge(id) {
 var showPast = false;
 var LISTS = {
   dates: { pre: "date_", add: "add a date", none: "nothing coming up. use the plus to add a day." },
-  dreams: { pre: "dream_", title: "dream journal", add: "add a dream", none: "no dreams yet. use the plus to add the day, then write next to it.", newest: true },
-  diary: { pre: "diary_", title: "diary", add: "add a day", none: "nothing here yet. use the plus to add the day, then write next to it.", newest: true }
+  dreams: { pre: "dream_", title: "dream journal", add: "add a dream", none: "no dreams yet. the plus adds today, and tapping the day changes it.", newest: true },
+  diary: { pre: "diary_", title: "diary", add: "add a day", none: "nothing here yet. the plus adds today, and tapping the day changes it.", newest: true }
 };
 var subhead = (title) => h("div.subhead", {}, h("button.sqb", { type: "button", ariaLabel: "back to settings", onclick: () => go("settings") }, icon(I.left)), h("h2", {}, title));
 function drawList(L) {
@@ -1447,6 +1447,13 @@ function addDay(L, v) {
   }, 50);
 }
 function newDay(plus, L) {
+  if (L.newest) {
+    const T2 = today(), blank = [...docs].find(([id, d]) => id.startsWith(L.pre) && !d.gone && d.date === T2 && pads.get(id)?.empty());
+    if (!blank) return addDay(L, T2);
+    if (tool.mode === "type") pads.get(blank[0]).ta.focus();
+    return toast("there is already an empty page for today");
+  }
+  const stuck = plus.parentNode.querySelector("input");
   const ask1 = () => {
     const d = pickDate(L.add, today(), "add", (v) => addDay(L, v));
     try {
@@ -1455,14 +1462,18 @@ function newDay(plus, L) {
     }
   };
   if (/iP(hone|ad|od)/.test(navigator.userAgent) || navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1) return ask1();
-  plus.parentNode.querySelector("input")?.remove();
-  const i = h("input.ghost", { type: "date", tabIndex: -1, ariaHidden: "true", onchange: () => {
+  if (stuck) {
+    stuck.remove();
+    return ask1();
+  }
+  const i = h("input.ghost", { type: "date", tabIndex: -1, ariaHidden: "true", onchange: () => got(), oninput: () => got() });
+  const got = () => {
     const v = i.value;
-    if (v) {
+    if (v && i.isConnected) {
       i.remove();
       addDay(L, v);
     }
-  } });
+  };
   plus.after(i);
   try {
     i.showPicker();
@@ -1949,6 +1960,12 @@ async function begin() {
     view = sessionStorage.getItem("planner-view") || view;
   } catch {
   }
+  let told = "";
+  sub(() => {
+    const e = status.error;
+    if (e && e !== told && e !== "unavailable") toast(`could not save online (${e})`);
+    told = e;
+  });
   sub(render);
   render();
   let T0 = today();
