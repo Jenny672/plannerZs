@@ -310,13 +310,46 @@ function exportAll() {
 }
 function importAll(o) {
   for (const id in o) {
-    const { text, x, h: h2, n, ...rest } = o[id];
+    const { text, x, h: h2, n: _, ...rest } = o[id];
     patch(id, rest);
     if (text !== void 0) {
       setText(id, text, x || [], h2 || []);
     }
   }
 }
+
+// src/days.js
+var MON = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+var MONL = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
+var WD = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+var iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+var toD = (s) => {
+  const [y, m, d] = s.split("-").map(Number);
+  return new Date(y, m - 1, d, 12);
+};
+var add = (s, n) => {
+  const d = toD(s);
+  d.setDate(d.getDate() + n);
+  return iso(d);
+};
+var diff = (a, b) => Math.round((toD(b) - toD(a)) / 864e5);
+var nice = (s) => {
+  const d = toD(s);
+  return `${MON[d.getMonth()]} ${d.getDate()}`;
+};
+var two = (n) => String(n).padStart(2, "0");
+var prefs = () => get("settings");
+var today = () => {
+  const d = /* @__PURE__ */ new Date();
+  d.setHours(d.getHours() - (prefs().start ?? 4));
+  return iso(d);
+};
+var dayRange = (from, to) => {
+  const o = [];
+  for (let d = from; d <= to; d = add(d, 1)) o.push(d);
+  return o;
+};
+var dayTitle = (d) => `${WD[toD(d).getDay()]}, ${nice(d)}`;
 
 // src/dom.js
 function h(sel, props = {}, ...kids) {
@@ -334,12 +367,12 @@ function h(sel, props = {}, ...kids) {
   e.append(...kids.flat(9).filter((k) => k !== null && k !== void 0 && k !== false));
   return e;
 }
-function icon(d, fill) {
+function icon(d) {
   const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   s.setAttribute("viewBox", "0 0 24 24");
   s.setAttribute("class", "ic");
   s.setAttribute("aria-hidden", "true");
-  s.innerHTML = `<path d="${d}"/>` + (fill ? `<path class="f" d="${fill}"/>` : "");
+  s.innerHTML = `<path d="${d}"/>`;
   return s;
 }
 
@@ -656,8 +689,8 @@ var Pad = class {
     return b;
   }
   size() {
-    const c = Math.max(this.textBottom || 0, this.inkBottom()), view2 = this.scroller ? this.scroller.clientHeight / this.scale() : 600;
-    const H = this.full ? Math.max(view2 - 2, c + view2 * 0.6) : Math.max(LH * 2 + TOP * 2, c + TOP + (tool.mode === "type" ? 0 : LH * 2));
+    const c = Math.max(this.textBottom || 0, this.inkBottom()), view = this.scroller ? this.scroller.clientHeight / this.scale() : 600;
+    const H = this.full ? Math.max(view - 2, c + view * 0.6) : Math.max(LH * 2 + TOP * 2, c + TOP + (tool.mode === "type" ? 0 : LH * 2));
     if (Math.abs(H - this.H) < 0.5) return;
     this.H = H;
     this.el.style.height = H + "px";
@@ -900,50 +933,362 @@ var Pad = class {
   }
 };
 
-// src/app.js
+// src/icons.js
+var I = {
+  tracker: "M3 4h18v16H3zM3 9.3h18M3 14.6h18M9 4v16M15 4v16",
+  todo: "M4 3h16v18H4zM8 9h8M8 14h5",
+  dates: "M3 6h18v15H3zM3 11h18M7.5 3v5M12 3v5M16.5 3v5",
+  projects: "M4 4h16v16H4z",
+  settings: "M10.11 4.95L10.44 2.12L13.56 2.12L13.89 4.95L15.65 5.68L17.88 3.91L20.09 6.12L18.32 8.35L19.05 10.11L21.88 10.44L21.88 13.56L19.05 13.89L18.32 15.65L20.09 17.88L17.88 20.09L15.65 18.32L13.89 19.05L13.56 21.88L10.44 21.88L10.11 19.05L8.35 18.32L6.12 20.09L3.91 17.88L5.68 15.65L4.95 13.89L2.12 13.56L2.12 10.44L4.95 10.11L5.68 8.35L3.91 6.12L6.12 3.91L8.35 5.68zM15.2 12a3.2 3.2 0 1 1-6.4 0a3.2 3.2 0 1 1 6.4 0z",
+  pencil: "M4 20l1-5L16 4l4 4L9 19zM13.500 6.500l4 4",
+  stats: "M4 20V11M10 20V4M16 20v-6M21 20H3",
+  plus: "M12 5v14M5 12h14",
+  left: "M15 5l-7 7 7 7",
+  right: "M9 5l7 7-7 7",
+  up: "M12 20V5M6 11l6-6 6 6",
+  down: "M12 4v15M6 13l6 6 6-6",
+  x: "M5 5l14 14M19 5L5 19",
+  type: "M5 5h14M12 5v14M5 5v3M19 5v3M9 19h6",
+  hl: "M8 13l7-9 5 4-7 9zM8 13l-1 5 6-1M4 21h9",
+  eraser: "M9 19l-5-5L14 4l6 6-9 9zM8.500 9.500l6 6M9 19h11",
+  undo: "M9 4L3 10l6 6M3 10h17v9h-9",
+  trash: "M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7"
+};
+I.drop = "M12 3C9 8 6 11.500 6 15a6 6 0 0 0 12 0c0-3.500-3-7-6-12z";
+I.moon = "M16 3.500A9 9 0 1 0 20.500 16 8 8 0 0 1 16 3.500z";
+I.indent = "M3 5h18M11 12h10M3 19h18M3 9l4 3-4 3";
+I.outdent = "M3 5h18M11 12h10M3 19h18M7 9l-4 3 4 3";
+I.sun = "M16 12a4 4 0 1 1-8 0a4 4 0 1 1 8 0zM12 2.500v2.500M12 19v2.500M2.500 12H5M19 12h2.500M5.300 5.300l1.800 1.800M16.900 16.900l1.800 1.800M5.300 18.700l1.800-1.800M16.900 7.100l1.800-1.800";
+I.sleep = "M3 11h8L3 20h8M13 4h7l-7 8h7";
+
+// src/core.js
 var $ = (s) => document.querySelector(s);
-var W = 440;
-var DATEW = 92;
-var MON = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
-var MONL = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
-var WD = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
-var iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-var toD = (s) => {
-  const [y, m, d] = s.split("-").map(Number);
-  return new Date(y, m - 1, d, 12);
+var main = $("#main");
+var ui = { view: "tracker", pads: /* @__PURE__ */ new Map(), rendered: "", cloud: null };
+var views = {};
+var hooks = { leave: [], render: [] };
+var onLeave = (f) => hooks.leave.push(f);
+var onRender = (f) => hooks.render.push(f);
+var btn = (label, onclick, o = {}) => h("button.btn" + (o.cls || ""), { type: "button", onclick, ...o.p }, o.icon && icon(o.icon), label);
+var toastT;
+function toast(msg, act, fn) {
+  const t = $("#toast");
+  t.replaceChildren(h("span", {}, msg), act ? btn(act, () => {
+    t.hidden = true;
+    fn();
+  }) : "");
+  t.hidden = false;
+  clearTimeout(toastT);
+  toastT = setTimeout(() => t.hidden = true, 7e3);
+}
+function ask(title, body, actions) {
+  const d = h(
+    "dialog",
+    { ariaLabel: title, onclose: () => d.remove(), onclick: (e) => e.target === d && d.close() },
+    h(
+      "form",
+      { method: "dialog", onsubmit: (e) => {
+        e.preventDefault();
+        d.querySelector(".go")?.click();
+      } },
+      h("h2", {}, title),
+      body,
+      h("div.row.end", {}, btn("cancel", () => d.close()), actions.map(([l, f, c]) => btn(l, () => {
+        if (f() !== false) d.close();
+      }, { cls: c || "" })))
+    )
+  );
+  document.body.append(d);
+  d.showModal();
+  return d;
+}
+var stepper = (title, unit, step, { first, last } = {}) => h(
+  "div.month",
+  {},
+  h("button.sqb", { type: "button", ariaLabel: unit + " before", disabled: !!first, onclick: () => step(-1) }, icon(I.left)),
+  h("h3", {}, title),
+  h("button.sqb", { type: "button", ariaLabel: unit + " after", disabled: !!last, onclick: () => step(1) }, icon(I.right))
+);
+var subhead = (title, extra) => h("div.subhead", {}, h("button.sqb", { type: "button", ariaLabel: "back to settings", onclick: () => go("settings") }, icon(I.left)), h("h2", {}, title), extra);
+var INSIDE = ["period", "sleep", "dreams", "diary"];
+var TABS = [["tracker", "tracker"], ["todo", "to-dos"], ["dates", "dates"], ["projects", "projects"], ["settings", "settings"]];
+function go(v) {
+  document.activeElement?.blur?.();
+  ui.view = v;
+  ui.pads = /* @__PURE__ */ new Map();
+  ui.rendered = "";
+  resetUndo();
+  hooks.leave.forEach((f) => f(v));
+  try {
+    sessionStorage.setItem("planner-view", v);
+  } catch {
+  }
+  main.scrollTop = 0;
+  $("#toast").hidden = true;
+  render();
+}
+function nav() {
+  $("#nav").replaceChildren(...TABS.map(([k, l]) => h("button", { type: "button", ariaCurrent: ui.view === k || k === "settings" && INSIDE.includes(ui.view) ? "page" : null, onclick: () => go(k) }, icon(I[k]), h("span", {}, l))));
+}
+function render() {
+  hooks.render.forEach((f) => f());
+  if (ui.rendered !== ui.view) {
+    nav();
+    main.className = ui.view;
+  }
+  views[ui.view]();
+  ui.rendered = ui.view;
+}
+function swap(...kids) {
+  const a = document.activeElement;
+  if (ui.rendered === ui.view && (down || main.contains(a) && /INPUT|SELECT/.test(a.tagName) && a.type !== "checkbox")) {
+    stale = true;
+    return false;
+  }
+  stale = false;
+  const k = a?.dataset?.k;
+  $("#tools").replaceChildren();
+  main.replaceChildren(...kids.flat().filter(Boolean));
+  if (k) main.querySelector(`[data-k="${CSS.escape(k)}"]`)?.focus({ preventScroll: true });
+  return true;
+}
+var stale = false;
+var down = false;
+var laterT;
+var later = () => {
+  clearTimeout(laterT);
+  laterT = setTimeout(() => {
+    if (stale && !down) render();
+  }, 120);
 };
-var add = (s, n) => {
-  const d = toD(s);
-  d.setDate(d.getDate() + n);
-  return iso(d);
+main.addEventListener("focusout", later);
+document.addEventListener("pointerdown", () => down = true, true);
+document.addEventListener("click", () => {
+  down = false;
+  later();
+}, true);
+for (const t of ["pointerup", "pointercancel"]) document.addEventListener(t, () => setTimeout(() => {
+  down = false;
+  later();
+}, 60), true);
+var force = () => {
+  ui.rendered = "";
+  render();
 };
-var diff = (a, b) => Math.round((toD(b) - toD(a)) / 864e5);
-var nice = (s) => {
-  const d = toD(s);
-  return `${MON[d.getMonth()]} ${d.getDate()}`;
+
+// src/cycle.js
+var PHASES = ["period", "follicular", "ovulation", "luteal"];
+function cycle(starts, T2) {
+  const gaps = starts.slice(1).map((s, i) => diff(starts[i], s)).filter((g) => g >= 15 && g <= 60).slice(-6);
+  const len = gaps.length ? Math.round(gaps.reduce((a, b) => a + b, 0) / gaps.length) : 0, last = starts[starts.length - 1];
+  const next = len && last ? add(last, len) : null;
+  const phase = (d) => {
+    let i = starts.length - 1;
+    while (i >= 0 && starts[i] > d) i--;
+    if (i < 0) return null;
+    const s = starts[i], gap = starts[i + 1] ? diff(s, starts[i + 1]) : len, n = diff(s, d) + 1;
+    if (!len || gap > 60) return n <= 5 ? "period" : null;
+    if (n > gap) return null;
+    const ov = Math.max(7, gap - 14);
+    return n <= 5 ? "period" : n < ov - 1 ? "follicular" : n <= ov + 1 ? "ovulation" : "luteal";
+  };
+  return { gaps: gaps.length, len, next, phase, day: last && last <= T2 ? diff(last, T2) + 1 : 0 };
+}
+function byPhase(marks2, C, T2) {
+  const o = Object.fromEntries(PHASES.map((p) => [p, { n: 0, days: 0 }])), m = new Map(marks2), from = marks2.reduce((a, [d]) => d < a ? d : a, T2);
+  for (let d = from; d <= T2; d = add(d, 1)) {
+    const p = C.phase(d);
+    if (p) {
+      o[p].days++;
+      o[p].n += m.get(d) || 0;
+    }
+  }
+  return { from, o };
+}
+
+// src/tracker.js
+var edit = false;
+var stats = false;
+var statM = null;
+var firstScroll = true;
+var habits = (all) => Object.entries(get("habits").h || {}).filter(([, v]) => v?.name !== void 0 && (all || !v.gone)).map(([id, v]) => ({ id, ...v })).sort((a, b) => (a.o || 0) - (b.o || 0));
+var cat = (c) => habits().filter((v) => v.cat === c);
+var ticked = (day, id) => !!get("m_" + day.slice(0, 7)).t?.[day.slice(8)]?.[id];
+var removed = (day) => !!get("m_" + day.slice(0, 7)).r?.[day.slice(8)];
+var tick = (day, id) => patch("m_" + day.slice(0, 7), { t: { [day.slice(8)]: { [id]: ticked(day, id) ? DEL : 1 } } });
+var setRemoved = (day, v) => patch("m_" + day.slice(0, 7), { r: { [day.slice(8)]: v ? Date.now() : DEL } });
+var startDay = () => habits().reduce((m, v) => v.from < m ? v.from : m, today());
+var CATS = ["main", "extra"];
+function drawTracker() {
+  if (stats) return drawStats();
+  const T2 = today(), hs = habits(), sc0 = main.querySelector(".grid"), keep = sc0 ? sc0.scrollLeft : 0;
+  let from = startDay();
+  if (diff(from, T2) > 89) from = add(T2, -89);
+  const D = dayRange(from, T2).filter((d) => !removed(d));
+  const cell = (d, v) => {
+    const on2 = ticked(d, v.id), can = d === T2 || edit, exists = d >= v.from || on2;
+    if (!exists && !edit) return h("td");
+    return h("td" + (d === T2 ? ".today" : ""), {}, h("button.tick", { type: "button", role: "checkbox", disabled: !can, ariaChecked: String(on2), ariaLabel: `${v.name}, ${nice(d)}`, dataset: { k: d + v.id }, onclick: () => tick(d, v.id) }, h("i")));
+  };
+  const table = hs.length ? h("div.grid", { tabIndex: 0, ariaLabel: "habit tracker" }, h(
+    "table",
+    {},
+    h("thead", {}, h("tr", {}, h("th"), D.map((d) => h(
+      "th" + (d === T2 ? ".today" : ""),
+      { scope: "col" },
+      h("b", {}, nice(d)),
+      h("small", {}, d === T2 ? "today" : WD[toD(d).getDay()]),
+      edit && h("button.rm", { type: "button", ariaLabel: "remove " + nice(d), title: "remove this day", onclick: () => {
+        setRemoved(d, 1);
+        toast(nice(d) + " removed", "undo", () => setRemoved(d, 0));
+      } }, icon(I.x))
+    )))),
+    CATS.map((c) => cat(c).length ? h("tbody." + c, {}, h("tr.cat", {}, h("th", { scope: "rowgroup" }, c), h("td", { colSpan: Math.max(1, D.length) })), cat(c).map((v) => h("tr", {}, h("th", { scope: "row" }, v.name), D.map((d) => cell(d, v))))) : null)
+  )) : !edit && h("div.empty", {}, h("p", {}, "no habits yet. add the ones you want to keep an eye on: main for the musts, extra for the nice-to-haves."), btn("add habits", () => {
+    edit = true;
+    force();
+  }, { cls: ".solid" }));
+  const ok = swap(table, edit && habitEditor(), hs.length || edit ? h("div.foot", {}, edit ? btn("done", () => {
+    edit = false;
+    firstScroll = true;
+    force();
+  }, { cls: ".solid" }) : [btn("edit", () => {
+    edit = true;
+    firstScroll = true;
+    force();
+  }, { icon: I.pencil }), btn("statistics", () => {
+    stats = true;
+    statM = T2.slice(0, 7);
+    main.scrollTop = 0;
+    force();
+  }, { icon: I.stats })]) : null);
+  const sc = main.querySelector(".grid");
+  if (ok && sc) {
+    sc.scrollLeft = firstScroll ? 1e6 : keep;
+    firstScroll = false;
+  }
+}
+var drafts = {};
+function habitEditor() {
+  const P = (id, p) => patch("habits", { h: { [id]: p } });
+  const move = (list, i, d) => {
+    const o = list.map((v) => v.id);
+    [o[i], o[i + d]] = [o[i + d], o[i]];
+    const p = {};
+    o.forEach((id, k) => p[id] = { o: k });
+    patch("habits", { h: p });
+  };
+  const b = (l, ic, f, dis) => h("button.sqb", { type: "button", ariaLabel: l, title: l, disabled: !!dis, onclick: f }, icon(I[ic]));
+  return h("div.editor", {}, h("p.hint", {}, "past days are unlocked while you are editing. the x above a day removes it completely."), CATS.map((c) => {
+    const list = cat(c);
+    const inp = h("input", { type: "text", placeholder: c === "main" ? "e.g. take my meds" : "e.g. exercise", ariaLabel: `new ${c} habit`, maxLength: 60, value: drafts[c] || "", oninput: (e) => drafts[c] = e.target.value, dataset: { k: "new" + c } });
+    const addH = (e) => {
+      e.preventDefault();
+      const n = inp.value.trim();
+      if (!n) return;
+      P(uid(), { name: n, cat: c, o: list.length ? list[list.length - 1].o + 1 : 0, from: today() });
+      drafts[c] = "";
+      force();
+      main.querySelector(`[data-k=new${c}]`)?.focus();
+    };
+    return h(
+      "section",
+      {},
+      h("h2", {}, c + " habits"),
+      list.map((v, i) => h(
+        "div.hrow",
+        {},
+        h("input", { type: "text", value: v.name, ariaLabel: "habit name", maxLength: 60, onkeydown: (e) => e.key === "Enter" && e.target.blur(), onchange: (e) => {
+          const n = e.target.value.trim();
+          if (n) P(v.id, { name: n });
+          else e.target.value = v.name;
+        } }),
+        b("move up", "up", () => move(list, i, -1), !i),
+        b("move down", "down", () => move(list, i, 1), i === list.length - 1),
+        h("button.sqb.txt", { type: "button", onclick: () => P(v.id, { cat: c === "main" ? "extra" : "main", o: 999 }) }, c === "main" ? "to extra" : "to main"),
+        b("remove habit", "x", () => {
+          P(v.id, { gone: Date.now() });
+          toast(`"${v.name}" removed`, "undo", () => P(v.id, { gone: DEL }));
+        })
+      )),
+      h("form.hrow", { onsubmit: addH }, inp, h("button.btn", { type: "submit" }, "add"))
+    );
+  }));
+}
+function habitStat(v, D, T2) {
+  const c = D.filter((d) => !removed(d) && (d >= v.from || ticked(d, v.id)) && (d < T2 || ticked(d, v.id)));
+  return [c.filter((d) => ticked(d, v.id)).length, c.length];
+}
+function streak(v, T2) {
+  let n = 0;
+  for (let d = T2; d >= v.from || ticked(d, v.id); d = add(d, -1)) {
+    if (removed(d)) continue;
+    if (ticked(d, v.id)) n++;
+    else if (d !== T2) break;
+  }
+  return n;
+}
+function drawStats() {
+  const T2 = today(), [y, m] = statM.split("-").map(Number), last = new Date(y, m, 0).getDate(), D = dayRange(statM + "-01", `${statM}-${last}`);
+  const mv = (n) => {
+    const d = new Date(y, m - 1 + n, 1);
+    statM = iso(d).slice(0, 7);
+    force();
+  }, mains = cat("main").length ? cat("main") : habits(), s0 = startDay();
+  const seen = D.filter((d) => d >= s0 && d <= T2 && !removed(d));
+  swap(h(
+    "div.wrap",
+    {},
+    stepper(`${MONL[m - 1]} ${y}`, "month", mv, { first: statM <= s0.slice(0, 7), last: statM >= T2.slice(0, 7) }),
+    CATS.map((c) => cat(c).length ? h("section." + c, {}, h("h3", {}, c), cat(c).map((v) => {
+      const [a, n] = habitStat(v, D, T2), p = n ? Math.round(a / n * 100) : 0;
+      return h("div.stat", {}, h("div", {}, h("span", {}, v.name), h("b", {}, n ? p + "%" : "no days yet")), h("div.bar", {}, h("i", { style: { width: p + "%" } })), h("small", {}, n ? `${a} of ${n} days` : "", prefs().streak && streak(v, T2) ? ` \xB7 ${streak(v, T2)} in a row` : ""));
+    })) : null),
+    h(
+      "section",
+      {},
+      h("h3", {}, "the month"),
+      h("p.hint", {}, `the fuller the square, the more ${cat("main").length ? "main " : ""}habits you ticked that day.`),
+      h("div.month-grid", {}, seen.map((d) => {
+        const n = mains.filter((v) => ticked(d, v.id)).length, f = mains.length ? n / mains.length : 0;
+        return h("div", { title: `${nice(d)}: ${n} of ${mains.length}` }, h("span", {}, h("i", { style: { height: f * 100 + "%" } })), String(+d.slice(8)));
+      }))
+    ),
+    h("div.foot", {}, btn("back to tracker", () => {
+      stats = false;
+      firstScroll = true;
+      force();
+    }, { icon: I.left }))
+  ));
+}
+views.tracker = drawTracker;
+var toNewest = () => {
+  firstScroll = true;
 };
-var today = () => {
-  const d = /* @__PURE__ */ new Date();
-  d.setHours(d.getHours() - (set().start ?? 4));
-  return iso(d);
-};
-var set = () => get("settings");
+onLeave(() => {
+  stats = edit = false;
+  toNewest();
+});
+
+// src/theme.js
 var THEMES = {
   spring: { name: "spring revival", c: ["#939c81", "#b8bd9f", "#b3b8bc", "#baaf9d", "#ebebe1"] },
   valentine: { name: "lovely valentine", c: ["#cc8bae", "#f6bdd6", "#dccbed", "#e9d3c6", "#fee5eb"] }
 };
-var themes = () => ({ ...THEMES, ...Object.fromEntries(Object.entries(set().themes || {}).filter(([, t]) => t?.c)) });
+var themes = () => ({ ...THEMES, ...Object.fromEntries(Object.entries(prefs().themes || {}).filter(([, t]) => t?.c)) });
 var lum = (c) => {
   const v = [1, 3, 5].map((i) => parseInt(c.substr(i, 2), 16) / 255).map((u) => u <= 0.03928 ? u / 12.92 : ((u + 0.055) / 1.055) ** 2.4);
   return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2];
 };
 var on = (c) => lum(c) > 0.2 ? "#262622" : "#ffffff";
+var tickMark = (c) => `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M4 10.5l4 4 8-9' fill='none' stroke='%23${c.slice(1)}' stroke-width='2.4'/%3E%3C/svg%3E")`;
 function applyTheme() {
-  const t = themes()[set().theme] || THEMES.spring, dark = !!set().dark, r = document.documentElement;
+  const t = themes()[themeId()], dark = !!prefs().dark, r = document.documentElement;
   r.dataset.dark = dark ? "1" : "";
   ["a", "b", "c", "d", "e"].forEach((k, i) => {
     r.style.setProperty("--" + k, t.c[i]);
     r.style.setProperty("--on-" + k, on(t.c[i]));
+    r.style.setProperty("--tick-" + k, tickMark(on(t.c[i])));
   });
   $("meta[name=theme-color]").content = dark ? "#2a2a2a" : "#ffffff";
   try {
@@ -951,7 +1296,8 @@ function applyTheme() {
   } catch {
   }
 }
-var wallId = () => "wall_" + (themes()[set().theme] ? set().theme : "spring");
+var themeId = () => themes()[prefs().theme] ? prefs().theme : "spring";
+var wallId = () => "wall_" + themeId();
 var wallNow = "";
 function applyWall() {
   const w = get(wallId()), e = $("#wall"), key = w.img ? wallId() + w.at : "";
@@ -1009,143 +1355,18 @@ function wallSettings() {
     w.img && h("label.check", {}, h("input", { type: "checkbox", checked: !!w.rep, dataset: { k: "rep" }, onchange: (e) => patch(id, { rep: e.target.checked }) }), "repeat it as a pattern")
   );
 }
-var btn = (label, onclick, o = {}) => h("button.btn" + (o.cls || ""), { type: "button", onclick, ...o.p }, o.icon && icon(o.icon), label);
-var toastT;
-function toast(msg, act, fn) {
-  const t = $("#toast");
-  t.replaceChildren(h("span", {}, msg), act ? btn(act, () => {
-    t.hidden = true;
-    fn();
-  }) : "");
-  t.hidden = false;
-  clearTimeout(toastT);
-  toastT = setTimeout(() => t.hidden = true, 7e3);
-}
-function ask(title, body, actions) {
-  const d = h(
-    "dialog",
-    { ariaLabel: title, onclose: () => d.remove(), onclick: (e) => e.target === d && d.close() },
-    h(
-      "form",
-      { method: "dialog", onsubmit: (e) => {
-        e.preventDefault();
-        d.querySelector(".go")?.click();
-      } },
-      h("h2", {}, title),
-      body,
-      h("div.row.end", {}, btn("cancel", () => d.close()), actions.map(([l, f, c]) => btn(l, () => {
-        if (f() !== false) d.close();
-      }, { cls: c || "" })))
-    )
-  );
-  document.body.append(d);
-  d.showModal();
-  return d;
-}
-var I = {
-  tracker: "M3 4h18v16H3zM3 9.3h18M3 14.6h18M9 4v16M15 4v16",
-  todo: "M4 3h16v18H4zM8 9h8M8 14h5",
-  dates: "M3 6h18v15H3zM3 11h18M7.5 3v5M12 3v5M16.5 3v5",
-  projects: "M4 4h16v16H4z",
-  settings: "M10.11 4.95L10.44 2.12L13.56 2.12L13.89 4.95L15.65 5.68L17.88 3.91L20.09 6.12L18.32 8.35L19.05 10.11L21.88 10.44L21.88 13.56L19.05 13.89L18.32 15.65L20.09 17.88L17.88 20.09L15.65 18.32L13.89 19.05L13.56 21.88L10.44 21.88L10.11 19.05L8.35 18.32L6.12 20.09L3.91 17.88L5.68 15.65L4.95 13.89L2.12 13.56L2.12 10.44L4.95 10.11L5.68 8.35L3.91 6.12L6.12 3.91L8.35 5.68zM15.2 12a3.2 3.2 0 1 1-6.4 0a3.2 3.2 0 1 1 6.4 0z",
-  pencil: "M4 20l1-5L16 4l4 4L9 19zM13.500 6.500l4 4",
-  stats: "M4 20V11M10 20V4M16 20v-6M21 20H3",
-  plus: "M12 5v14M5 12h14",
-  left: "M15 5l-7 7 7 7",
-  right: "M9 5l7 7-7 7",
-  up: "M12 20V5M6 11l6-6 6 6",
-  down: "M12 4v15M6 13l6 6 6-6",
-  x: "M5 5l14 14M19 5L5 19",
-  type: "M5 5h14M12 5v14M5 5v3M19 5v3M9 19h6",
-  hl: "M8 13l7-9 5 4-7 9zM8 13l-1 5 6-1M4 21h9",
-  eraser: "M9 19l-5-5L14 4l6 6-9 9zM8.500 9.500l6 6M9 19h11",
-  undo: "M9 4L3 10l6 6M3 10h17v9h-9",
-  trash: "M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7"
-};
-I.drop = "M12 3C9 8 6 11.500 6 15a6 6 0 0 0 12 0c0-3.500-3-7-6-12z";
-I.moon = "M16 3.500A9 9 0 1 0 20.500 16 8 8 0 0 1 16 3.500z";
-I.indent = "M3 5h18M11 12h10M3 19h18M3 9l4 3-4 3";
-I.outdent = "M3 5h18M11 12h10M3 19h18M7 9l-4 3 4 3";
-I.sun = "M16 12a4 4 0 1 1-8 0a4 4 0 1 1 8 0zM12 2.500v2.500M12 19v2.500M2.500 12H5M19 12h2.500M5.300 5.300l1.800 1.800M16.900 16.900l1.800 1.800M5.300 18.700l1.800-1.800M16.900 7.100l1.800-1.800";
-I.sleep = "M3 11h8L3 20h8M13 4h7l-7 8h7";
-var INSIDE = ["period", "sleep", "dreams", "diary"];
-var TABS = [["tracker", "tracker"], ["todo", "to-dos"], ["dates", "dates"], ["projects", "projects"], ["settings", "settings"]];
-var view = "tracker";
-var pads = /* @__PURE__ */ new Map();
-var rendered = "";
-var main = $("#main");
-function go(v) {
-  document.activeElement?.blur?.();
-  view = v;
-  pads = /* @__PURE__ */ new Map();
-  if (v === "todo") tool.mode = document.body.dataset.mode = "type";
-  resetUndo();
-  rendered = "";
-  stats = false;
-  edit = false;
-  theming = null;
-  firstScroll = true;
-  try {
-    sessionStorage.setItem("planner-view", v);
-  } catch {
-  }
-  main.scrollTop = 0;
-  $("#toast").hidden = true;
-  render();
-}
-function nav() {
-  $("#nav").replaceChildren(...TABS.map(([k, l]) => h("button", { type: "button", ariaCurrent: view === k || k === "settings" && INSIDE.includes(view) ? "page" : null, onclick: () => go(k) }, icon(I[k]), h("span", {}, l))));
-}
-function render() {
+onRender(() => {
   applyTheme();
   applyWall();
-  if (rendered !== view) {
-    nav();
-    main.className = view;
-  }
-  ({ tracker: drawTracker, todo: () => drawPage("page_todo", true), projects: () => drawPage("page_projects", false), dates: () => drawList(LISTS.dates), dreams: () => drawList(LISTS.dreams), diary: () => drawList(LISTS.diary), period: drawPeriod, sleep: drawSleep, settings: drawSettings })[view]();
-  rendered = view;
-}
-function swap(...kids) {
-  const a = document.activeElement;
-  if (rendered === view && (down || main.contains(a) && /INPUT|SELECT/.test(a.tagName) && a.type !== "checkbox")) {
-    stale = true;
-    return false;
-  }
-  stale = false;
-  const k = a?.dataset?.k;
-  $("#tools").replaceChildren();
-  main.replaceChildren(...kids.flat().filter(Boolean));
-  if (k) main.querySelector(`[data-k="${CSS.escape(k)}"]`)?.focus({ preventScroll: true });
-  return true;
-}
-var stale = false;
-var down = false;
-var laterT;
-var later = () => {
-  clearTimeout(laterT);
-  laterT = setTimeout(() => {
-    if (stale && !down) render();
-  }, 120);
-};
-main.addEventListener("focusout", later);
-document.addEventListener("pointerdown", () => down = true, true);
-document.addEventListener("click", () => {
-  down = false;
-  later();
-}, true);
-for (const t of ["pointerup", "pointercancel"]) document.addEventListener(t, () => setTimeout(() => {
-  down = false;
-  later();
-}, 60), true);
-var force = () => {
-  rendered = "";
-  render();
-};
+});
+
+// src/pages.js
+var W = 440;
+var DATEW = 92;
 function toolbar(onTrash) {
   const m = tool.mode, setM = (k) => () => {
     tool.mode = k;
-    modeChanged(onTrash);
+    modeChanged();
   };
   const t = (k, l, ic) => h("button.tool", { type: "button", ariaPressed: String(m === k), onpointerdown: (e) => desktop() && e.preventDefault(), onclick: setM(k) }, icon(I[ic]), h("span", {}, l));
   const small = (l, ic, f, dis) => h("button.tool.sq", { type: "button", ariaLabel: l, title: l, disabled: !!dis, onpointerdown: (e) => e.preventDefault(), onclick: f }, icon(I[ic]));
@@ -1155,7 +1376,6 @@ function toolbar(onTrash) {
   } });
   let extra = null;
   if (m !== "type") {
-    const key = m === "pen" ? "pen" : m;
     extra = h(
       "div.row.sub",
       {},
@@ -1177,32 +1397,29 @@ function toolbar(onTrash) {
     );
   }
   let edits = null;
-  if (m === "type" && (view === "todo" || view === "projects")) {
-    const go2 = (d) => () => {
-      const p = pads.values().next().value;
+  if (m === "type" && (ui.view === "todo" || ui.view === "projects")) {
+    const b = (l, ic, f) => h("button.tool.in", { type: "button", onpointerdown: (e) => e.preventDefault(), onclick: () => {
+      const p = ui.pads.values().next().value;
       if (document.activeElement !== p.ta) p.ta.focus({ preventScroll: true });
-      p.indent(d);
-    };
-    const b = (l, ic, d) => h("button.tool.in", { type: "button", onpointerdown: (e) => e.preventDefault(), onclick: go2(d) }, icon(I[ic]), h("span", {}, l));
-    edits = [b("indent", "indent", 1), b("move back", "outdent", -1)];
-    if (view === "projects") extra = h("div.row.sub", {}, edits);
-    else edits.push(h("button.tool.in", { type: "button", onpointerdown: (e) => e.preventDefault(), onclick: () => {
-      const p = pads.values().next().value;
-      if (document.activeElement !== p.ta) p.ta.focus({ preventScroll: true });
+      f(p);
+    } }, icon(I[ic]), h("span", {}, l));
+    edits = [b("indent", "indent", (p) => p.indent(1)), b("move back", "outdent", (p) => p.indent(-1))];
+    if (ui.view === "projects") extra = h("div.row.sub", {}, edits);
+    else edits.push(b("highlight", "hl", (p) => {
       if (!p.highlight()) toast("put the cursor on a line first");
-    } }, icon(I.hl), h("span", {}, "highlight")));
+    }));
   }
   $("#tools").replaceChildren(
     h(
       "div.row",
       {},
-      view === "todo" ? edits : [t("type", "type", "type"), t("pen", "brush", "pencil"), t("hl", "highlight", "hl"), t("eraser", "eraser", "eraser")],
+      ui.view === "todo" ? edits : [t("type", "type", "type"), t("pen", "brush", "pencil"), t("hl", "highlight", "hl"), t("eraser", "eraser", "eraser")],
       h("span.gap"),
       small("undo", "undo", undo, !canUndo()),
       onTrash && small("throw this page away", "trash", onTrash)
     ),
     extra || "",
-    m === "pen" && tool.ink === "custom" && sliders ? colorSliders(onTrash) : ""
+    m === "pen" && tool.ink === "custom" && sliders ? colorSliders() : ""
   );
   document.body.dataset.mode = m;
 }
@@ -1250,16 +1467,16 @@ var toHsl = (x) => {
 var lastPad = null;
 function modeChanged() {
   toolbar(curTrash);
-  pads.forEach((p) => p.size());
+  ui.pads.forEach((p) => p.size());
   if (!desktop() && tool.mode !== "type") document.activeElement?.blur?.();
 }
 document.addEventListener("focusin", (e) => {
-  pads.forEach((p) => {
+  ui.pads.forEach((p) => {
     if (p.ta === e.target) lastPad = p;
   });
 });
 document.addEventListener("keydown", (e) => {
-  if (!pads.size || document.querySelector("dialog[open]")) return;
+  if (!ui.pads.size || document.querySelector("dialog[open]")) return;
   const mod = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
   if (mod && !e.altKey && (k === "z" || k === "y")) {
     e.preventDefault();
@@ -1268,7 +1485,7 @@ document.addEventListener("keydown", (e) => {
   }
   const a = document.activeElement;
   if (desktop() && !mod && !e.altKey && e.key.length === 1 && (a === document.body || a === main || a.closest("#tools") && e.key !== " ")) {
-    const p = pads.has(lastPad?.id) ? lastPad : pads.values().next().value;
+    const p = ui.pads.has(lastPad?.id) ? lastPad : ui.pads.values().next().value;
     if (!p) return;
     const fresh = document.activeElement !== p.ta && !p.touched;
     p.ta.focus({ preventScroll: true });
@@ -1283,7 +1500,7 @@ var holder;
 var SMALL = 0.9;
 function fit() {
   if (!sheet?.isConnected) return;
-  const cw = holder.clientWidth, s = Math.min(cw / W, SMALL), list = view in LISTS, w = list ? cw / s : W, left = list ? 0 : (cw - W * s) / 2;
+  const cw = holder.clientWidth, s = Math.min(cw / W, SMALL), list = ui.view in LISTS, w = list ? cw / s : W, left = list ? 0 : (cw - W * s) / 2;
   sheet.style.width = w + "px";
   sheet.style.left = left + "px";
   sheet.classList.toggle("wide", w > 500);
@@ -1298,12 +1515,12 @@ function mkSheet(...kids) {
 }
 new ResizeObserver(() => {
   fit();
-  pads.forEach((p) => p.size());
+  ui.pads.forEach((p) => p.size());
 }).observe(main);
 function drawPage(id, cross) {
-  if (rendered !== view) {
+  if (ui.rendered !== ui.view) {
     const p = new Pad({ id, width: W, cross, full: true, scroller: main, onHeight: fit, label: cross ? "to-dos" : "projects" });
-    pads.set(id, p);
+    ui.pads.set(id, p);
     main.replaceChildren(mkSheet(p.el), h("div.float", {}, cross && btn("remove old drawings", () => {
       p.clearInk();
       toast("drawings removed", "undo", undo);
@@ -1324,17 +1541,17 @@ function drawPage(id, cross) {
     p.sync();
     fit();
     document.fonts?.ready.then(() => {
-      if (pads.get(id) === p) {
+      if (ui.pads.get(id) === p) {
         p.layout();
         fit();
       }
     });
   } else {
-    pads.get(id).sync();
+    ui.pads.get(id).sync();
     refreshUndo();
   }
   if (cross) {
-    const p = pads.get(id);
+    const p = ui.pads.get(id);
     if (status.mode !== "cloud" || !status.fromCache) p.adoptInk();
     const [a, b] = main.querySelectorAll(".float .btn");
     a.hidden = !p.paths.size;
@@ -1365,8 +1582,8 @@ function throwPage(p) {
 function restorePage(id) {
   const t = get(id), target = t.kind === "page_todo" ? "todo" : "projects";
   if (!t.kind) return;
-  if (view !== target) go(target);
-  const p = pads.get(t.kind), ink = strokesOf(id);
+  if (ui.view !== target) go(target);
+  const p = ui.pads.get(t.kind), ink = strokesOf(id);
   p.sync();
   p.append(t.text || "", t.x || [], ink, t.h || []);
   purge(id);
@@ -1383,22 +1600,21 @@ var LISTS = {
   dreams: { pre: "dream_", title: "dream journal", add: "add a dream", none: "no dreams yet. the plus adds today, and tapping the day changes it.", newest: true },
   diary: { pre: "diary_", title: "diary", add: "add a day", none: "nothing here yet. the plus adds today, and tapping the day changes it.", newest: true }
 };
-var subhead = (title) => h("div.subhead", {}, h("button.sqb", { type: "button", ariaLabel: "back to settings", onclick: () => go("settings") }, icon(I.left)), h("h2", {}, title));
 function drawList(L) {
   const dir = L.newest ? -1 : 1, all = [...docs].filter(([k, d]) => k.startsWith(L.pre) && d.date && !d.gone).map(([id, d]) => ({ id, ...d })).sort((a, b) => dir * (a.date < b.date ? -1 : a.date > b.date ? 1 : (a.made || 0) - (b.made || 0)));
   const T2 = today(), next = L.newest ? all : all.filter((d) => d.date >= T2), past = L.newest ? [] : all.filter((d) => d.date < T2).reverse();
-  if (rendered !== view) {
+  if (ui.rendered !== ui.view) {
     const plus = h("div.addrow", {}, h("button.plus", { type: "button", ariaLabel: L.add, onclick: (e) => newDay(e.currentTarget, L) }, icon(I.plus)));
     main.replaceChildren(...[L.newest && subhead(L.title), mkSheet(L.newest && plus, h("div.list" + (L.newest ? ".top" : "")), !L.newest && plus, h("div.pastbox"))].filter(Boolean));
     curTrash = null;
     toolbar(null);
   }
-  const fill = (host, items) => {
+  const fill2 = (host, items) => {
     const want = items.map((d) => {
-      let p = pads.get(d.id);
+      let p = ui.pads.get(d.id);
       if (!p) {
         p = new Pad({ id: d.id, width: W - DATEW, scroller: main, onHeight: fit, label: "notes for this date" });
-        pads.set(d.id, p);
+        ui.pads.set(d.id, p);
         p.row = h("div.date", { onclick: (e) => {
           if (e.target === p.row) p.ta.focus();
         } }, h("button.when", { type: "button", onclick: () => editDate(d.id) }, h("b"), h("small")), p.el);
@@ -1418,7 +1634,7 @@ function drawList(L) {
   };
   const list = main.querySelector(".list"), pb = main.querySelector(".pastbox");
   list.querySelector(".none")?.remove();
-  fill(list, next);
+  fill2(list, next);
   if (!next.length) list.append(h("p.none", {}, L.none));
   if (!pb.firstChild) pb.append(h("button.fold", { type: "button", onclick: () => {
     showPast = !showPast;
@@ -1427,10 +1643,10 @@ function drawList(L) {
   pb.hidden = !past.length;
   pb.firstChild.textContent = `past (${past.length})`;
   pb.firstChild.ariaExpanded = String(showPast);
-  fill(pb.lastChild, showPast ? past : []);
-  pads.forEach((p, id) => {
+  fill2(pb.lastChild, showPast ? past : []);
+  ui.pads.forEach((p, id) => {
     if (p.row.isConnected) p.sync();
-    else pads.delete(id);
+    else ui.pads.delete(id);
   });
   fit();
   refreshUndo();
@@ -1441,45 +1657,44 @@ function addDay(L, v) {
   if (!L.newest && v < today()) showPast = true;
   render();
   setTimeout(() => {
-    const p = pads.get(id);
+    const p = ui.pads.get(id);
     p?.el.scrollIntoView({ block: "center" });
     if (tool.mode === "type") p?.ta.focus({ preventScroll: true });
   }, 50);
 }
 function newDay(plus, L) {
   if (L.newest) {
-    const T2 = today(), blank = [...docs].find(([id, d]) => id.startsWith(L.pre) && !d.gone && d.date === T2 && pads.get(id)?.empty());
+    const T2 = today(), blank = [...docs].find(([id, d]) => id.startsWith(L.pre) && !d.gone && d.date === T2 && ui.pads.get(id)?.empty());
     if (!blank) return addDay(L, T2);
-    if (tool.mode === "type") pads.get(blank[0]).ta.focus();
+    if (tool.mode === "type") ui.pads.get(blank[0]).ta.focus();
     return toast("there is already an empty page for today");
   }
-  const stuck = plus.parentNode.querySelector("input");
-  const ask1 = () => {
-    const d = pickDate(L.add, today(), "add", (v) => addDay(L, v));
+  const ios = /iP(hone|ad|od)/.test(navigator.userAgent) || navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1;
+  const form = () => {
+    const d = pickDate(L.add, today(), "add", (v) => addDay(L, v)), f = d.querySelector("input");
+    if (!ios) f.addEventListener("change", () => {
+      if (f.value && d.open) d.querySelector(".go").click();
+    });
     try {
-      d.querySelector("input").showPicker();
+      f.showPicker();
     } catch {
     }
   };
-  if (/iP(hone|ad|od)/.test(navigator.userAgent) || navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1) return ask1();
-  if (stuck) {
-    stuck.remove();
-    return ask1();
-  }
-  const i = h("input.ghost", { type: "date", tabIndex: -1, ariaHidden: "true", onchange: () => got(), oninput: () => got() });
-  const got = () => {
+  if (!desktop()) return form();
+  plus.parentNode.querySelector("input")?.remove();
+  const i = h("input.ghost", { type: "date", tabIndex: -1, ariaHidden: "true", onchange: () => {
     const v = i.value;
     if (v && i.isConnected) {
       i.remove();
       addDay(L, v);
     }
-  };
+  } });
   plus.after(i);
   try {
     i.showPicker();
   } catch {
     i.remove();
-    ask1();
+    form();
   }
 }
 function pickDate(title, val, ok, f, more = []) {
@@ -1496,176 +1711,317 @@ function editDate(id) {
     toast("thrown away", "undo", () => patch(id, { gone: DEL }));
   }]]);
 }
-var edit = false;
-var stats = false;
-var statM = null;
-var firstScroll = true;
-var habits = (all) => Object.entries(get("habits").h || {}).filter(([, v]) => v?.name !== void 0 && (all || !v.gone)).map(([id, v]) => ({ id, ...v })).sort((a, b) => (a.o || 0) - (b.o || 0));
-var cat = (c) => habits().filter((v) => v.cat === c);
-var ticked = (day, id) => !!get("m_" + day.slice(0, 7)).t?.[day.slice(8)]?.[id];
-var removed = (day) => !!get("m_" + day.slice(0, 7)).r?.[day.slice(8)];
-var tick = (day, id) => patch("m_" + day.slice(0, 7), { t: { [day.slice(8)]: { [id]: ticked(day, id) ? DEL : 1 } } });
-var setRemoved = (day, v) => patch("m_" + day.slice(0, 7), { r: { [day.slice(8)]: v ? Date.now() : DEL } });
-var startDay = () => habits().reduce((m, v) => v.from < m ? v.from : m, today());
-function days(from, to) {
-  const o = [];
-  for (let d = from; d <= to; d = add(d, 1)) o.push(d);
-  return o;
-}
-var CATS = [["main", "main"], ["extra", "extra"]];
-function drawTracker() {
-  if (stats) return drawStats();
-  const T2 = today(), hs = habits(), sc0 = main.querySelector(".grid"), keep = sc0 ? sc0.scrollLeft : 0;
-  let from = startDay();
-  if (diff(from, T2) > 89) from = add(T2, -89);
-  const D = days(from, T2).filter((d) => !removed(d));
-  const cell = (d, v) => {
-    const on2 = ticked(d, v.id), can = d === T2 || edit, exists = d >= v.from || on2;
-    if (!exists && !edit) return h("td");
-    return h("td" + (d === T2 ? ".today" : ""), {}, h("button.tick", { type: "button", role: "checkbox", disabled: !can, ariaChecked: String(on2), ariaLabel: `${v.name}, ${nice(d)}`, dataset: { k: d + v.id }, onclick: () => tick(d, v.id) }, h("i")));
-  };
-  const table = hs.length ? h("div.grid", { tabIndex: 0, ariaLabel: "habit tracker" }, h(
-    "table",
-    {},
-    h("thead", {}, h("tr", {}, h("th"), D.map((d) => h(
-      "th" + (d === T2 ? ".today" : ""),
-      { scope: "col" },
-      h("b", {}, nice(d)),
-      h("small", {}, d === T2 ? "today" : WD[toD(d).getDay()]),
-      edit && h("button.rm", { type: "button", ariaLabel: "remove " + nice(d), title: "remove this day", onclick: () => {
-        setRemoved(d, 1);
-        toast(nice(d) + " removed", "undo", () => setRemoved(d, 0));
-      } }, icon(I.x))
-    )))),
-    CATS.map(([c, l]) => cat(c).length ? h("tbody", {}, h("tr.cat", {}, h("th", { scope: "rowgroup" }, l), h("td", { colSpan: Math.max(1, D.length) })), cat(c).map((v) => h("tr", {}, h("th", { scope: "row" }, v.name), D.map((d) => cell(d, v))))) : null)
-  )) : !edit && h("div.empty", {}, h("p", {}, "no habits yet. add the ones you want to keep an eye on: main for the musts, extra for the nice-to-haves."), btn("add habits", () => {
-    edit = true;
-    force();
-  }, { cls: ".solid" }));
-  const ok = swap(table, edit && habitEditor(), hs.length || edit ? h("div.foot", {}, edit ? btn("done", () => {
-    edit = false;
-    firstScroll = true;
-    force();
-  }, { cls: ".solid" }) : [btn("edit", () => {
-    edit = true;
-    firstScroll = true;
-    force();
-  }, { icon: I.pencil }), btn("statistics", () => {
-    stats = true;
-    statM = T2.slice(0, 7);
-    main.scrollTop = 0;
-    force();
-  }, { icon: I.stats })]) : null);
-  const sc = main.querySelector(".grid");
-  if (ok && sc) {
-    sc.scrollLeft = firstScroll ? 1e6 : keep;
-    firstScroll = false;
-  }
-}
-var drafts = {};
-function habitEditor() {
-  const P = (id, p) => patch("habits", { h: { [id]: p } });
-  const move = (list, i, d) => {
-    const o = list.map((v) => v.id);
-    [o[i], o[i + d]] = [o[i + d], o[i]];
-    const p = {};
-    o.forEach((id, k) => p[id] = { o: k });
-    patch("habits", { h: p });
-  };
-  const b = (l, ic, f, dis) => h("button.sqb", { type: "button", ariaLabel: l, title: l, disabled: !!dis, onclick: f }, icon(I[ic]));
-  return h("div.editor", {}, h("p.hint", {}, "past days are unlocked while you are editing. the x above a day removes it completely."), CATS.map(([c, l]) => {
-    const list = cat(c);
-    const inp = h("input", { type: "text", placeholder: c === "main" ? "e.g. take my meds" : "e.g. exercise", ariaLabel: `new ${l} habit`, maxLength: 60, value: drafts[c] || "", oninput: (e) => drafts[c] = e.target.value, dataset: { k: "new" + c } });
-    const addH = (e) => {
-      e.preventDefault();
-      const n = inp.value.trim();
-      if (!n) return;
-      P(uid(), { name: n, cat: c, o: list.length ? list[list.length - 1].o + 1 : 0, from: today() });
-      drafts[c] = "";
-      force();
-      main.querySelector(`[data-k=new${c}]`)?.focus();
-    };
-    return h(
-      "section",
-      {},
-      h("h2", {}, l + " habits"),
-      list.map((v, i) => h(
-        "div.hrow",
-        {},
-        h("input", { type: "text", value: v.name, ariaLabel: "habit name", maxLength: 60, onkeydown: (e) => e.key === "Enter" && e.target.blur(), onchange: (e) => {
-          const n = e.target.value.trim();
-          if (n) P(v.id, { name: n });
-          else e.target.value = v.name;
-        } }),
-        b("move up", "up", () => move(list, i, -1), !i),
-        b("move down", "down", () => move(list, i, 1), i === list.length - 1),
-        h("button.sqb.txt", { type: "button", onclick: () => P(v.id, { cat: c === "main" ? "extra" : "main", o: 999 }) }, c === "main" ? "to extra" : "to main"),
-        b("remove habit", "x", () => {
-          P(v.id, { gone: Date.now() });
-          toast(`"${v.name}" removed`, "undo", () => P(v.id, { gone: DEL }));
-        })
-      )),
-      h("form.hrow", { onsubmit: addH }, inp, h("button.btn", { type: "submit" }, "add"))
-    );
-  }));
-}
-function habitStat(v, D, T2) {
-  const c = D.filter((d) => !removed(d) && (d >= v.from || ticked(d, v.id)) && (d < T2 || ticked(d, v.id)));
-  return [c.filter((d) => ticked(d, v.id)).length, c.length];
-}
-function streak(v, T2) {
-  let n = 0;
-  for (let d = T2; d >= v.from || ticked(d, v.id); d = add(d, -1)) {
-    if (removed(d)) continue;
-    if (ticked(d, v.id)) n++;
-    else if (d !== T2) break;
-  }
-  return n;
-}
-function drawStats() {
-  const T2 = today(), [y, m] = statM.split("-").map(Number), last = new Date(y, m, 0).getDate(), D = days(statM + "-01", `${statM}-${last}`);
-  const mv = (n) => {
-    const d = new Date(y, m - 1 + n, 1);
-    statM = iso(d).slice(0, 7);
-    force();
-  }, mains = cat("main").length ? cat("main") : habits(), s0 = startDay();
-  const seen = D.filter((d) => d >= s0 && d <= T2 && !removed(d));
-  swap(h(
-    "div.wrap",
-    {},
-    h("div.month", {}, h("button.sqb", { type: "button", ariaLabel: "month before", disabled: statM <= s0.slice(0, 7), onclick: () => mv(-1) }, icon(I.left)), h("h2", {}, `${MONL[m - 1]} ${y}`), h("button.sqb", { type: "button", ariaLabel: "month after", disabled: statM >= T2.slice(0, 7), onclick: () => mv(1) }, icon(I.right))),
-    CATS.map(([c, l]) => cat(c).length ? h("section", {}, h("h3", {}, l), cat(c).map((v) => {
-      const [a, n] = habitStat(v, D, T2), p = n ? Math.round(a / n * 100) : 0;
-      return h("div.stat", {}, h("div", {}, h("span", {}, v.name), h("b", {}, n ? p + "%" : "no days yet")), h("div.bar", {}, h("i", { style: { width: p + "%" } })), h("small", {}, n ? `${a} of ${n} days` : "", set().streak && streak(v, T2) ? ` \xB7 ${streak(v, T2)} in a row` : ""));
-    })) : null),
-    h(
-      "section",
-      {},
-      h("h3", {}, "the month"),
-      h("p.hint", {}, `the fuller the square, the more ${cat("main").length ? "main " : ""}habits you ticked that day.`),
-      h("div.month-grid", {}, seen.map((d) => {
-        const n = mains.filter((v) => ticked(d, v.id)).length, f = mains.length ? n / mains.length : 0;
-        return h("div", { title: `${nice(d)}: ${n} of ${mains.length}` }, h("span", {}, h("i", { style: { height: f * 100 + "%" } })), String(+d.slice(8)));
-      }))
-    ),
-    h("div.foot", {}, btn("back to tracker", () => {
-      stats = false;
-      firstScroll = true;
-      force();
-    }, { icon: I.left }))
-  ));
-}
-var theming = null;
+views.todo = () => drawPage("page_todo", true);
+views.projects = () => drawPage("page_projects", false);
+for (const k in LISTS) views[k] = () => drawList(LISTS[k]);
+onLeave((to) => {
+  if (to === "todo") tool.mode = document.body.dataset.mode = "type";
+});
+
+// src/period.js
 var perM = null;
 var perSel = null;
+views.period = function drawPeriod() {
+  swap(subhead("period tracker"), h("div.wrap", {}, period(today())));
+};
+function period(T2) {
+  const spot = get("period").p || {}, mark2 = (k, v) => {
+    patch("period", { [k]: { [perSel]: v ? DEL : 1 } });
+    perSel = null;
+    force();
+  };
+  perM ||= T2.slice(0, 7);
+  const st = Object.keys(get("period").s || {}).sort(), C = cycle(st, T2), [y, m] = perM.split("-").map(Number), first = (new Date(y, m - 1, 1).getDay() + 6) % 7, n = new Date(y, m, 0).getDate();
+  const mv = (k) => {
+    perM = iso(new Date(y, m - 1 + k, 1)).slice(0, 7);
+    perSel = null;
+    force();
+  }, ph = C.phase(T2);
+  let line = "choose the day your last period started.";
+  if (st.length && !C.len) line = `day ${C.day}. log one more start and it can begin to guess the next one.`;
+  else if (C.next) {
+    const k = diff(T2, C.next);
+    line = (ph ? `day ${C.day}, ${ph === "period" ? "period" : ph === "ovulation" ? "around ovulation" : ph + " phase"}. ` : `day ${C.day}. `) + (k >= 0 ? `next one around ${nice(C.next)}` : `it was expected around ${nice(C.next)}`) + (C.gaps < 3 ? " (early guess)." : ".");
+  }
+  return h(
+    "div.period",
+    {},
+    h("p", {}, line),
+    stepper(`${MONL[m - 1]} ${y}`, "month", mv),
+    h("div.cal", {}, ["m", "t", "w", "t", "f", "s", "s"].map((d) => h("small", {}, d)), Array.from({ length: first }, () => h("span")), Array.from({ length: n }, (_, i) => {
+      const d = `${perM}-${String(i + 1).padStart(2, "0")}`, p = spot[d] ? "spotting" : C.phase(d);
+      return h("button" + (p ? "." + p : "") + (d === C.next ? ".next" : "") + (st.includes(d) ? ".startd" : "") + (d === T2 ? ".now" : ""), { type: "button", dataset: { k: d }, ariaPressed: String(perSel === d), ariaLabel: nice(d) + (p ? ", " + p : "") + (d === C.next ? ", next one expected" : ""), disabled: d > T2 && d !== C.next, onclick: () => {
+        perSel = perSel === d ? null : d;
+        force();
+        main.querySelector(`[data-k="${d}"]`)?.focus({ preventScroll: true });
+      } }, String(i + 1));
+    })),
+    h("div.mark", {}, perSel && perSel <= T2 ? [btn(st.includes(perSel) ? `remove start on ${nice(perSel)}` : `period started ${nice(perSel)}`, () => mark2("s", st.includes(perSel)), { cls: ".pstart" }), btn(spot[perSel] ? "remove light spotting" : "light spotting", () => mark2("p", spot[perSel]), { cls: ".pspot" })] : h("p.hint", {}, "tap a day to mark a period start or light spotting.")),
+    st.length || Object.keys(spot).length ? h("div.legend", {}, ["period", "spotting", ...C.len ? ["follicular", "ovulation", "luteal"] : []].map((p) => h("span", {}, h("i." + p), p === "spotting" ? "light spotting" : p))) : null,
+    C.len ? h("p.hint", {}, "phases and dates are estimates from your averages.") : null
+  );
+}
+
+// src/sleep.js
+var second = false;
+var slDay = null;
+var oDay = null;
+var dots = () => h("div.dots", {}, [[false, "sleep tracker"], [true, "o tracker"]].map(([v, l]) => h("button" + (v ? ".o" : ""), { type: "button", ariaLabel: l, title: l, ariaPressed: String(second === v), dataset: { k: "dot" + v }, onclick: () => {
+  second = v;
+  main.scrollTop = 0;
+  force();
+} }, h("i"))));
+var newestFirst = (a, b) => a[0] < b[0] ? 1 : -1;
+var hourAt = (day, i) => i < 0 ? [add(day, -1), i + 24] : i > 23 ? [add(day, 1), i - 24] : [day, i];
+var part = (day, i) => {
+  const [d, k] = hourAt(day, i), v = get("sleep_" + d.slice(0, 7)).h?.[d.slice(8)]?.[k];
+  return !v ? null : v === 1 ? [0, 60] : v.split("-").map(Number);
+};
+var pack2 = (a, b) => a === 0 && b === 60 ? 1 : `${a}-${b}`;
+function save(day, hours) {
+  const p = {};
+  for (const i in hours) {
+    const [d, k] = hourAt(day, +i);
+    ((p["sleep_" + d.slice(0, 7)] ||= { h: {} }).h[d.slice(8)] ||= {})[k] = hours[i];
+  }
+  for (const id in p) patch(id, p[id]);
+}
+function stretches(day, all = false) {
+  const o = [];
+  let cur = null;
+  for (let i = -24; i < 48; i++) {
+    const c = part(day, i);
+    if (!c) {
+      cur = null;
+      continue;
+    }
+    const s = i * 60 + c[0], e = i * 60 + c[1];
+    if (cur?.[1] === s) cur[1] = e;
+    else o.push(cur = [s, e]);
+  }
+  return all ? o : o.filter(([, e]) => e > 0 && e <= 1440);
+}
+var total = (list) => list.reduce((n, [s, e]) => n + e - s, 0);
+var clock = (m) => {
+  m = (m + 2880) % 1440;
+  return `${two(Math.floor(m / 60))}:${two(m % 60)}`;
+};
+var length = (m, long) => {
+  const a = Math.floor(m / 60), b = m % 60;
+  return b ? (a ? a + " h " : "") + b + (long || !a ? " min" : "") : long ? `${a} hour${a === 1 ? "" : "s"}` : a + " h";
+};
+var isFuture = (day, i) => {
+  const now = /* @__PURE__ */ new Date(), last = iso(now), [d, k] = hourAt(day, i);
+  return d > last || d === last && k > now.getHours();
+};
+function fill(day, lo, hi, on2) {
+  const ch = {};
+  for (let i = lo; i <= hi; i++) if (!isFuture(day, i) && (on2 || part(day, i))) ch[i] = on2 ? 1 : DEL;
+  const before = part(day, lo - 1), after = part(day, hi + 1);
+  if (on2 && before && before[1] < 60) ch[lo - 1] = pack2(before[0], 60);
+  if (on2 && after && after[0] > 0) ch[hi + 1] = pack2(0, after[1]);
+  save(day, ch);
+}
+function setTime(day, old, end, value) {
+  const [hh, mm] = value.split(":").map(Number), near = [-2, -1, 0, 1, 2].map((k) => hh * 60 + mm + k * 1440).sort((a, b) => Math.abs(a - old[end]) - Math.abs(b - old[end]))[0];
+  const neu = [...old];
+  neu[end] = near;
+  const [s, e] = neu, hours = ([a, b]) => {
+    const o = [];
+    for (let i = Math.floor(a / 60); i * 60 < b; i++) o.push(i);
+    return o;
+  };
+  if (s >= e) return "you can only wake up after falling asleep";
+  const mine = hours(old), want = hours(neu);
+  if (want.some((i) => isFuture(day, i))) return "that time has not happened yet";
+  if (want.some((i) => !mine.includes(i) && part(day, i))) return "that runs into another stretch of sleep";
+  const ch = {};
+  mine.forEach((i) => ch[i] = DEL);
+  want.forEach((i) => ch[i] = pack2(Math.max(0, s - i * 60), Math.min(60, e - i * 60)));
+  save(day, ch);
+}
+function timeField(label, day, st, end) {
+  const was = clock(st[end]);
+  const done = (f) => {
+    if (!f.value || f.value === was) {
+      f.value = was;
+      return;
+    }
+    const v = f.value;
+    f.blur();
+    const wrong = setTime(day, st, end, v);
+    if (wrong) {
+      f.value = was;
+      toast(wrong);
+    }
+  };
+  return h("label", {}, h("small", {}, label), h("input", { type: "time", value: was, ariaLabel: `${label}, ${was}`, onchange: (e) => !desktop() && done(e.target), onblur: (e) => desktop() && done(e.target), onkeydown: (e) => e.key === "Enter" && e.target.blur() }));
+}
+function drawSleep() {
+  const D = slDay ||= today(), own = stretches(D), cells = [];
+  const paint = (c, p) => {
+    const whole = p && p[1] - p[0] === 60;
+    c.classList.toggle("on", !!whole);
+    c.style.background = p && !whole ? `linear-gradient(90deg, transparent ${p[0] / 0.6}%, var(--sl-soft) ${p[0] / 0.6}% ${p[1] / 0.6}%, transparent ${p[1] / 0.6}%)` : "";
+  };
+  const cell = (i) => {
+    const p = part(D, i), c = h("button.hour", { type: "button", disabled: isFuture(D, i), ariaPressed: String(!!p), ariaLabel: `${i < 0 ? "evening before, " : ""}${clock(i * 60)} to ${clock(i * 60 + 60)}`, dataset: { i, k: "hr" + i }, onclick: (e) => {
+      if (!e.detail) fill(D, i, i, !p);
+    } }, two((i + 24) % 24));
+    paint(c, p);
+    return cells[i + 6] = c;
+  };
+  let from = null, to, on2;
+  const inRun = (i) => from !== null && i >= Math.min(from, to) && i <= Math.max(from, to) && !isFuture(D, i);
+  const show = () => cells.forEach((c, n) => paint(c, inRun(n - 6) ? on2 ? [0, 60] : null : part(D, n - 6)));
+  const at = (e) => {
+    const c = document.elementFromPoint(e.clientX, e.clientY)?.closest?.(".hour");
+    return c && !c.disabled ? +c.dataset.i : null;
+  };
+  const grid = h("div.hours", {
+    onpointerdown: (e) => {
+      const i = at(e);
+      if (i === null || e.button) return;
+      from = to = i;
+      on2 = !part(D, i);
+      try {
+        grid.setPointerCapture(e.pointerId);
+      } catch {
+      }
+      show();
+    },
+    onpointermove: (e) => {
+      if (from === null) return;
+      const i = at(e);
+      if (i !== null && i !== to) {
+        to = i;
+        show();
+      }
+    },
+    onpointerup: () => {
+      if (from === null) return;
+      const a = Math.min(from, to), b = Math.max(from, to);
+      from = null;
+      fill(D, a, b, on2);
+    },
+    onpointercancel: () => {
+      from = null;
+      show();
+    }
+  }, h("small", {}, "the evening before"), Array.from({ length: 6 }, (_, n) => cell(n - 6)), h("small", {}, nice(D)), Array.from({ length: 24 }, (_, n) => cell(n)));
+  const logged = /* @__PURE__ */ new Set();
+  docs.forEach((d, id) => {
+    if (id.startsWith("sleep_")) {
+      for (const k in d.h || {}) if (Object.keys(d.h[k]).length) logged.add(id.slice(6) + "-" + k);
+    }
+  });
+  const log = [...logged].map((d) => [d, stretches(d)]).filter(([, s]) => s.length).sort(newestFirst), avg = log.reduce((n, [, s]) => n + total(s), 0) / (log.length || 1);
+  const bar = ([s, e]) => {
+    const a = Math.max(s, -360);
+    return h("i", { style: { left: (a + 360) / 18 + "%", width: (e - a) / 18 + "%" } });
+  };
+  swap(subhead("sleep tracker", dots()), h(
+    "div.wrap",
+    {},
+    stepper(dayTitle(D), "day", (n) => {
+      slDay = add(D, n);
+      force();
+    }, { last: D >= iso(/* @__PURE__ */ new Date()) }),
+    grid,
+    own.length ? [
+      h("p.total", {}, h("b", {}, length(total(own), true))),
+      h("div.times", {}, own.map((st) => h("div", {}, timeField("fell asleep", D, st, 0), timeField("woke up", D, st, 1), own.length > 1 && h("span", {}, length(st[1] - st[0])))))
+    ] : h("p.total", {}, "tap the hours you slept, or slide from the first to the last. you can set the exact minutes afterwards. naps are just extra squares."),
+    log.length > 0 && h(
+      "section.log",
+      {},
+      h("h3", {}, "days you logged"),
+      log.length > 2 && h("p.hint", {}, `about ${length(Math.round(avg / 10) * 10, true)} on average. days you skipped are not counted.`),
+      h("div.lrow.axis", { ariaHidden: "true" }, h("span"), h("div.strip", {}, ["18", "0", "6", "12", "18"].map((n) => h("small", {}, n)))),
+      log.slice(0, 60).map(([d, s]) => h("button.lrow", { type: "button", ariaLabel: `${nice(d)}, ${length(total(s), true)}`, dataset: { k: "lg" + d }, onclick: () => {
+        slDay = d;
+        main.scrollTop = 0;
+        force();
+      } }, h("span", {}, nice(d)), h("div.strip.line", {}, s.map(bar)), h("b", {}, length(total(s)))))
+    )
+  ));
+}
+function drawO() {
+  const last = iso(/* @__PURE__ */ new Date()), D = oDay ||= last, has = (i) => !!get("o_" + D.slice(0, 7)).h?.[D.slice(8)]?.[i];
+  const cells = Array.from({ length: 24 }, (_, i) => h("button.hour" + (has(i) ? ".on" : ""), { type: "button", disabled: isFuture(D, i), ariaPressed: String(has(i)), ariaLabel: `${clock(i * 60)} to ${clock(i * 60 + 60)}`, dataset: { k: "o" + i }, onclick: () => patch("o_" + D.slice(0, 7), { h: { [D.slice(8)]: { [i]: has(i) ? DEL : 1 } } }) }, two(i)));
+  const log = [];
+  docs.forEach((d, id) => {
+    if (id.startsWith("o_")) for (const k in d.h || {}) {
+      const s = Object.keys(d.h[k]).map(Number);
+      if (s.length) log.push([id.slice(2) + "-" + k, s]);
+    }
+  });
+  log.sort(newestFirst);
+  const C = cycle(Object.keys(get("period").s || {}).sort(), last), P = byPhase(log.map(([d, s]) => [d, s.length]), C, last), n = log.find(([d]) => d === D)?.[1].length || 0;
+  const week = PHASES.map((p) => [p, P.o[p].days ? P.o[p].n / P.o[p].days * 7 : 0, P.o[p].n]), top = Math.max(...week.map((w) => w[1]), 0.01), enough = C.len && diff(P.from, last) + 1 >= C.len;
+  swap(subhead("o tracker", dots()), h(
+    "div.wrap",
+    {},
+    stepper(dayTitle(D), "day", (k) => {
+      oDay = add(D, k);
+      force();
+    }, { last: D >= last }),
+    h("div.hours.o", {}, cells),
+    h("p.total", {}, n ? h("b", {}, `${n}\xD7`) : "tap the hour to note one. tap again to remove it."),
+    log.length > 0 && [
+      h(
+        "section.log",
+        {},
+        h("h3", {}, "with your cycle"),
+        enough ? [h("p.hint", {}, "how many per week in each phase. a month or two can be chance, so give it time."), week.map(([p, w, c]) => h("div.ph", {}, h("span", {}, p), h("div.bar", {}, h("i." + p, { style: { width: w / top * 100 + "%" } })), h("b", {}, String(Math.round(w * 10) / 10)), h("small", {}, `${c} in all`)))] : h("p.hint", {}, C.len ? "the comparison appears here after one full cycle of notes." : "the comparison appears here once the period tracker knows your cycle (two logged starts) and you have a full cycle of notes.")
+      ),
+      h(
+        "section.log",
+        {},
+        h("h3", {}, "days you logged"),
+        h("div.lrow.axis.day", { ariaHidden: "true" }, h("span"), h("div.strip", {}, ["0", "6", "12", "18"].map((x) => h("small", {}, x)))),
+        log.slice(0, 90).map(([d, s]) => {
+          const p = C.phase(d);
+          return h("button.lrow.day", { type: "button", ariaLabel: `${nice(d)}, ${s.length}${p ? ", " + p : ""}`, dataset: { k: "ol" + d }, onclick: () => {
+            oDay = d;
+            main.scrollTop = 0;
+            force();
+          } }, h("span", {}, nice(d), p && h("small", {}, p)), h("div.strip.line.o", {}, s.map((i) => h("i", { style: { left: i / 0.24 + "%", width: "4.17%" } }))), h("b", {}, s.length + "\xD7"));
+        })
+      )
+    ]
+  ));
+}
+views.sleep = () => second ? drawO() : drawSleep();
+onLeave(() => {
+  second = false;
+  oDay = null;
+});
+
+// src/settings.js
+var theming = null;
+function trashed() {
+  const o = [];
+  docs.forEach((d, id) => {
+    const kind = id.split("_")[0];
+    if (kind === "trash") o.push({ at: d.at, l: d.kind === "page_todo" ? "to-do page" : "project page", t: d.text, back: () => restorePage(id), kill: () => purge(id) });
+    else if (d.gone) o.push({ at: d.gone, l: ({ dream: "dream, ", diary: "diary, " }[kind] || "") + nice(d.date), t: getText(id).text, back: () => patch(id, { gone: DEL }), kill: () => purge(id) });
+    else if (kind === "m") {
+      for (const k in d.r || {}) if (d.r[k] > 0) {
+        const day = id.slice(2) + "-" + k;
+        o.push({ at: d.r[k], l: "tracker day", t: nice(day), back: () => setRemoved(day, 0), kill: () => patch(id, { r: { [k]: -1 }, t: { [k]: DEL } }) });
+      }
+    }
+  });
+  const P = (id, p) => patch("habits", { h: { [id]: p } });
+  for (const v of habits(true)) if (v.gone) o.push({ at: v.gone, l: "habit", t: v.name, back: () => P(v.id, { gone: DEL }), kill: () => P(v.id, DEL) });
+  return o.sort((a, b) => b.at - a.at);
+}
 function drawSettings() {
-  const s = set(), T2 = today(), th = themes(), cur = th[s.theme] ? s.theme : "spring";
+  const s = prefs(), th = themes(), cur = themeId();
   const sec = (t, ...k) => h("section", {}, h("h2", {}, t), ...k);
-  const check = (l, key, hint) => h("label.check", {}, h("input", { type: "checkbox", checked: !!s[key], dataset: { k: key }, onchange: (e) => patch("settings", { [key]: e.target.checked }) }), h("span", {}, l, hint && h("small", {}, hint)));
-  const trash = [...docs].flatMap(([id, d]) => id.startsWith("trash_") ? [{ id, at: d.at, l: d.kind === "page_todo" ? "to-do page" : "project page", t: d.text, back: () => restorePage(id), kill: () => purge(id) }] : /^(date|dream|diary)_/.test(id) && d.gone ? [{ id, at: d.gone, l: (id.startsWith("dream_") ? "dream, " : id.startsWith("diary_") ? "diary, " : "") + nice(d.date), t: getText(id).text, back: () => patch(id, { gone: DEL }), kill: () => purge(id) }] : []).concat([...docs].flatMap(([id, d]) => id.startsWith("m_") ? Object.entries(d.r || {}).filter(([, v]) => v > 0).map(([k, v]) => {
-    const day = id.slice(2) + "-" + k;
-    return { id: day, at: v, l: "tracker day", t: nice(day), back: () => setRemoved(day, 0), kill: () => patch(id, { r: { [k]: -1 }, t: { [k]: DEL } }) };
-  }) : [])).concat(habits(true).filter((v) => v.gone).map((v) => ({ id: v.id, at: v.gone, l: "habit", t: v.name, back: () => patch("habits", { h: { [v.id]: { gone: DEL } } }), kill: () => patch("habits", { h: { [v.id]: DEL } }) }))).sort((a, b) => b.at - a.at);
+  const check = (l, key) => h("label.check", {}, h("input", { type: "checkbox", checked: !!s[key], dataset: { k: key }, onchange: (e) => patch("settings", { [key]: e.target.checked }) }), l);
+  const trash = trashed();
   swap(h(
     "div.wrap",
     {},
@@ -1679,7 +2035,7 @@ function drawSettings() {
         theming = { id: cur, name: th[cur].name, c: [...th[cur].c] };
         force();
       }),
-      theming && themeForm(THEMES[cur] ? null : cur),
+      theming && themeForm(),
       check("dark mode", "dark")
     ),
     wallSettings(),
@@ -1692,9 +2048,9 @@ function drawSettings() {
       trash.map((t) => h("div.line", {}, h("span", {}, h("b", {}, t.l), h("small", {}, (t.t || "").trim().split("\n").filter(Boolean).slice(0, 2).join(", ").slice(0, 80) || "drawing only")), btn("bring back", t.back))),
       btn("empty the trash", () => ask("empty the trash?", h("p", {}, `this deletes ${trash.length} thing${trash.length > 1 ? "s" : ""} for good.`), [["empty it", () => trash.forEach((t) => t.kill()), ".go"]]))
     ] : h("p.hint", {}, "nothing in here.")),
-    sec("saving", h("p.hint", { id: "sync" }, syncText()), h("div.row", {}, btn("download a backup", backup), btn("load a backup", loadBackup), cloud && btn("sign out", async () => {
+    sec("saving", h("p.hint", { id: "sync" }, syncText()), h("div.row", {}, btn("download a backup", backup), btn("load a backup", loadBackup), ui.cloud && btn("sign out", async () => {
       if (textDirty() || status.pending) return toast("still saving. try again in a moment, online.");
-      await cloud.signOut();
+      await ui.cloud.signOut();
       location.reload();
     })))
   ));
@@ -1707,9 +2063,9 @@ function syncText() {
   if (q.error) return `could not save online (${q.error}). it will try again.`;
   return q.pending || textDirty() ? "saving\u2026" : "everything is synced.";
 }
-function themeForm(existing) {
-  const N = ["main colour", "soft colour", "second colour", "detail colour", "background"], name = h("input", { type: "text", value: theming.name, maxLength: 30, ariaLabel: "theme name", oninput: (e) => theming.name = e.target.value });
-  const isNew = !(set().themes || {})[theming.id];
+function themeForm() {
+  const N = ["main colour", "soft colour", "extra habits", "finished to-dos", "background"], name = h("input", { type: "text", value: theming.name, maxLength: 30, ariaLabel: "theme name", oninput: (e) => theming.name = e.target.value });
+  const isNew = !(prefs().themes || {})[theming.id];
   return h(
     "div.tform",
     {},
@@ -1736,171 +2092,6 @@ function themeForm(existing) {
     )
   );
 }
-function cycle(starts, T2) {
-  const gaps = starts.slice(1).map((s, i) => diff(starts[i], s)).filter((g) => g >= 15 && g <= 60).slice(-6);
-  const len = gaps.length ? Math.round(gaps.reduce((a, b) => a + b, 0) / gaps.length) : 0, last = starts[starts.length - 1];
-  const next = len && last ? add(last, len) : null;
-  const phase = (d) => {
-    let i = starts.length - 1;
-    while (i >= 0 && starts[i] > d) i--;
-    if (i < 0) return null;
-    const s = starts[i], gap = starts[i + 1] ? diff(s, starts[i + 1]) : len, n = diff(s, d) + 1;
-    if (!len || gap > 60) return n <= 5 ? "period" : null;
-    if (n > gap) return null;
-    const ov = Math.max(7, gap - 14);
-    return n <= 5 ? "period" : n < ov - 1 ? "follicular" : n <= ov + 1 ? "ovulation" : "luteal";
-  };
-  return { gaps: gaps.length, len, next, phase, day: last && last <= T2 ? diff(last, T2) + 1 : 0 };
-}
-var slDay = null;
-var hourAt = (day, i) => i < 0 ? [add(day, -1), i + 24] : i > 23 ? [add(day, 1), i - 24] : [day, i];
-var slept = (day, i) => {
-  const [d, k] = hourAt(day, i);
-  return !!get("sleep_" + d.slice(0, 7)).h?.[d.slice(8)]?.[k];
-};
-function sleepOf(day) {
-  const own = /* @__PURE__ */ new Set();
-  let i = 23;
-  if (slept(day, 23) && slept(day, 24)) while (i >= 0 && slept(day, i)) i--;
-  for (; i >= 0; i--) if (slept(day, i)) own.add(i);
-  if (own.has(0)) for (let k = -1; k >= -24 && slept(day, k); k--) own.add(k);
-  return own;
-}
-function drawSleep() {
-  const now = /* @__PURE__ */ new Date(), last = iso(now), hr = now.getHours();
-  slDay ||= today();
-  const D = slDay;
-  const future = (i) => {
-    const [d, k] = hourAt(D, i);
-    return d > last || d === last && k > hr;
-  };
-  const mv = (n) => {
-    slDay = add(D, n);
-    force();
-  }, own = sleepOf(D), cells = [];
-  const clock = (i) => String((i + 24) % 24).padStart(2, "0");
-  const cell = (i) => cells[i + 6] = h("button.hour" + (slept(D, i) ? ".on" : ""), { type: "button", disabled: future(i), ariaPressed: String(slept(D, i)), ariaLabel: `${i < 0 ? "evening before, " : ""}${clock(i)} to ${clock(i + 1)}`, dataset: { i, k: "hr" + i }, onclick: (e) => {
-    if (!e.detail) save({ [i]: !slept(D, i) });
-  } }, clock(i));
-  const save = (ch) => {
-    const p = {};
-    for (const i in ch) {
-      const [d, k] = hourAt(D, +i);
-      ((p["sleep_" + d.slice(0, 7)] ||= { h: {} }).h[d.slice(8)] ||= {})[k] = ch[i] ? 1 : DEL;
-    }
-    for (const id in p) patch(id, p[id]);
-  };
-  let from = null, val, to;
-  const show = () => cells.forEach((c, n) => {
-    const i = n - 6, inside = i >= Math.min(from, to) && i <= Math.max(from, to) && !future(i);
-    c.classList.toggle("on", inside ? val : slept(D, i));
-  });
-  const at = (e) => {
-    const c = document.elementFromPoint(e.clientX, e.clientY)?.closest?.(".hour");
-    return c && !c.disabled ? +c.dataset.i : null;
-  };
-  const grid = h("div.hours", {
-    onpointerdown: (e) => {
-      const i = at(e);
-      if (i === null || e.button) return;
-      from = to = i;
-      val = !slept(D, i);
-      try {
-        grid.setPointerCapture(e.pointerId);
-      } catch {
-      }
-      show();
-    },
-    onpointermove: (e) => {
-      if (from === null) return;
-      const i = at(e);
-      if (i !== null && i !== to) {
-        to = i;
-        show();
-      }
-    },
-    onpointerup: () => {
-      if (from === null) return;
-      const ch = {};
-      for (let i = Math.min(from, to); i <= Math.max(from, to); i++) if (!future(i) && slept(D, i) !== val) ch[i] = val;
-      from = null;
-      save(ch);
-    },
-    onpointercancel: () => {
-      if (from !== null) {
-        to = from = 99;
-        show();
-        from = null;
-      }
-    }
-  }, h("small", {}, "the evening before"), Array.from({ length: 6 }, (_, n) => cell(n - 6)), h("small", {}, nice(D)), Array.from({ length: 24 }, (_, n) => cell(n)));
-  const cand = /* @__PURE__ */ new Set();
-  docs.forEach((d, id) => {
-    if (id.startsWith("sleep_")) {
-      for (const k in d.h || {}) if (Object.keys(d.h[k]).length) cand.add(id.slice(6) + "-" + k);
-    }
-  });
-  const log = [...cand].map((d) => [d, sleepOf(d)]).filter(([, s]) => s.size).sort((a, b) => a[0] < b[0] ? 1 : -1), avg = log.length ? log.reduce((n, [, s]) => n + s.size, 0) / log.length : 0;
-  swap(subhead("sleep tracker"), h(
-    "div.wrap",
-    {},
-    h("div.month", {}, h("button.sqb", { type: "button", ariaLabel: "day before", onclick: () => mv(-1) }, icon(I.left)), h("h3", {}, `${WD[toD(D).getDay()]}, ${nice(D)}`), h("button.sqb", { type: "button", ariaLabel: "day after", disabled: D >= last, onclick: () => mv(1) }, icon(I.right))),
-    grid,
-    h("p.total", {}, own.size ? h("b", {}, `${own.size} hour${own.size > 1 ? "s" : ""}`) : "", own.size ? "" : "tap the hours you slept, or slide from the first to the last. naps are just extra squares."),
-    log.length ? h(
-      "section.log",
-      {},
-      h("h3", {}, "days you logged"),
-      log.length > 2 && h("p.hint", {}, `about ${Math.round(avg * 2) / 2} hours on average. days you skipped are not counted.`),
-      h("div.lrow.axis", { ariaHidden: "true" }, h("span"), h("div.strip", {}, ["18", "0", "6", "12", "18"].map((n) => h("small", {}, n))), h("span")),
-      log.slice(0, 60).map(([d, s]) => h("button.lrow", { type: "button", ariaLabel: `${nice(d)}, ${s.size} hours`, dataset: { k: "lg" + d }, onclick: () => {
-        slDay = d;
-        main.scrollTop = 0;
-        force();
-      } }, h("span", {}, nice(d)), h("div.strip", {}, Array.from({ length: 30 }, (_, n) => h("i" + (s.has(n - 6) ? ".on" : "") + (n === 6 ? ".mid" : "")))), h("b", {}, s.size + " h")))
-    ) : null
-  ));
-}
-function drawPeriod() {
-  swap(subhead("period tracker"), h("div.wrap", {}, period(today())));
-}
-function period(T2) {
-  const spot = get("period").p || {}, mark2 = (k, v) => {
-    patch("period", { [k]: { [perSel]: v ? DEL : 1 } });
-    perSel = null;
-    force();
-  };
-  perM ||= T2.slice(0, 7);
-  const st = Object.keys(get("period").s || {}).sort(), C = cycle(st, T2), [y, m] = perM.split("-").map(Number), first = (new Date(y, m - 1, 1).getDay() + 6) % 7, n = new Date(y, m, 0).getDate();
-  const mv = (k) => {
-    perM = iso(new Date(y, m - 1 + k, 1)).slice(0, 7);
-    perSel = null;
-    force();
-  }, ph = C.phase(T2);
-  let line = "choose the day your last period started.";
-  if (st.length && !C.len) line = `day ${C.day}. log one more start and it can begin to guess the next one.`;
-  else if (C.next) {
-    const k = diff(T2, C.next);
-    line = (ph ? `day ${C.day}, ${ph === "period" ? "period" : ph === "ovulation" ? "around ovulation" : ph + " phase"}. ` : `day ${C.day}. `) + (k >= 0 ? `next one around ${nice(C.next)}` : `it was expected around ${nice(C.next)}`) + (C.gaps < 3 ? " (early guess)." : ".");
-  }
-  return h(
-    "div.period",
-    {},
-    h("p", {}, line),
-    h("div.month", {}, h("button.sqb", { type: "button", ariaLabel: "month before", onclick: () => mv(-1) }, icon(I.left)), h("h3", {}, `${MONL[m - 1]} ${y}`), h("button.sqb", { type: "button", ariaLabel: "month after", onclick: () => mv(1) }, icon(I.right))),
-    h("div.cal", {}, ["m", "t", "w", "t", "f", "s", "s"].map((d) => h("small", {}, d)), Array.from({ length: first }, () => h("span")), Array.from({ length: n }, (_, i) => {
-      const d = `${perM}-${String(i + 1).padStart(2, "0")}`, p = spot[d] ? "spotting" : C.phase(d);
-      return h("button" + (p ? "." + p : "") + (d === C.next ? ".next" : "") + (st.includes(d) ? ".startd" : "") + (d === T2 ? ".now" : ""), { type: "button", dataset: { k: d }, ariaPressed: String(perSel === d), ariaLabel: nice(d) + (p ? ", " + p : "") + (d === C.next ? ", next one expected" : ""), disabled: d > T2 && d !== C.next, onclick: () => {
-        perSel = perSel === d ? null : d;
-        force();
-        main.querySelector(`[data-k="${d}"]`)?.focus({ preventScroll: true });
-      } }, String(i + 1));
-    })),
-    h("div.mark", {}, perSel && perSel <= T2 ? [btn(st.includes(perSel) ? `remove start on ${nice(perSel)}` : `period started ${nice(perSel)}`, () => mark2("s", st.includes(perSel)), { cls: ".pstart" }), btn(spot[perSel] ? "remove light spotting" : "light spotting", () => mark2("p", spot[perSel]), { cls: ".pspot" })] : h("p.hint", {}, "tap a day to mark a period start or light spotting.")),
-    st.length || Object.keys(spot).length ? h("div.legend", {}, ["period", "spotting", ...C.len ? ["follicular", "ovulation", "luteal"] : []].map((p) => h("span", {}, h("i." + p), p === "spotting" ? "light spotting" : p))) : null,
-    C.len ? h("p.hint", {}, "phases and dates are estimates from your averages.") : null
-  );
-}
 function backup() {
   const a = h("a", { href: URL.createObjectURL(new Blob([JSON.stringify(exportAll())], { type: "application/json" })), download: `planner-backup-${today()}.json` });
   a.click();
@@ -1920,7 +2111,12 @@ function loadBackup() {
   } });
   i.click();
 }
-var cloud = null;
+views.settings = drawSettings;
+onLeave(() => {
+  theming = null;
+});
+
+// src/app.js
 function signIn() {
   $("#nav").replaceChildren();
   $("#tools").replaceChildren();
@@ -1932,7 +2128,7 @@ function signIn() {
       ev.preventDefault();
       msg.textContent = "signing in\u2026";
       try {
-        await cloud.signIn(e.value.trim(), p.value);
+        await ui.cloud.signIn(e.value.trim(), p.value);
       } catch (x) {
         msg.textContent = x.code === "auth/network-request-failed" ? "no connection. try again when you are online." : /credential|password|user/.test(x.code) ? "that email and password do not match." : `could not sign in (${x.code}).`;
       }
@@ -1947,7 +2143,7 @@ function signIn() {
     btn("forgot password", async () => {
       if (!e.value) return msg.textContent = "type your email first.";
       try {
-        await cloud.reset(e.value.trim());
+        await ui.cloud.reset(e.value.trim());
       } catch {
       }
       msg.textContent = "if that account exists, a reset email is on its way.";
@@ -1957,7 +2153,8 @@ function signIn() {
 async function begin() {
   try {
     tool.hex = localStorage.getItem("planner-hex") || tool.hex;
-    view = sessionStorage.getItem("planner-view") || view;
+    const v = new URLSearchParams(location.search).get("go") || sessionStorage.getItem("planner-view");
+    if (views[v]) ui.view = v;
   } catch {
   }
   let told = "";
@@ -1972,7 +2169,7 @@ async function begin() {
   const roll = () => {
     if (today() !== T0) {
       T0 = today();
-      firstScroll = true;
+      toNewest();
       render();
     }
   };
@@ -1994,16 +2191,16 @@ async function boot() {
     await startLocal();
     return begin();
   }
-  cloud = (await import("./firebase.js")).init(cfg);
+  ui.cloud = (await import("./firebase.js")).init(cfg);
   let on2 = false;
-  cloud.onUser(async (u) => {
+  ui.cloud.onUser(async (u) => {
     if (!u) return on2 ? location.reload() : signIn();
     if (on2) return;
     on2 = true;
     main.className = "login";
     main.replaceChildren(h("p.none", {}, "opening your planner\u2026"));
     try {
-      const s = await startCloud(cloud, u);
+      const s = await startCloud(ui.cloud, u);
       await begin();
       if (!s.size && !s.metadata.fromCache) {
         const old = await readLocal().catch(() => ({}));
@@ -2019,13 +2216,9 @@ var onV = () => {
   document.documentElement.style.setProperty("--vh", vv.height + "px");
   if (document.activeElement?.tagName === "TEXTAREA") {
     scrollTo(0, 0);
-    pads.forEach((p) => p.showCaret());
+    ui.pads.forEach((p) => p.showCaret());
   }
 };
 vv?.addEventListener("resize", onV);
 boot();
-if (location.hostname === "127.0.0.1") window.__t = { S: store_exports, cycle, sleepOf, tool, pads: () => pads };
-export {
-  cycle,
-  sleepOf
-};
+if (location.hostname === "127.0.0.1") window.__t = { S: store_exports, cycle, byPhase, tool, pads: () => ui.pads };
