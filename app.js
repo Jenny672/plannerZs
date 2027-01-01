@@ -1066,7 +1066,9 @@ I.drop = "M12 3C9 8 6 11.500 6 15a6 6 0 0 0 12 0c0-3.500-3-7-6-12z";
 I.moon = "M16 3.500A9 9 0 1 0 20.500 16 8 8 0 0 1 16 3.500z";
 I.indent = "M3 5h18M11 12h10M3 19h18M3 9l4 3-4 3";
 I.outdent = "M3 5h18M11 12h10M3 19h18M7 9l-4 3 4 3";
-var INSIDE = ["period", "dreams"];
+I.sun = "M16 12a4 4 0 1 1-8 0a4 4 0 1 1 8 0zM12 2.500v2.500M12 19v2.500M2.500 12H5M19 12h2.500M5.300 5.300l1.800 1.800M16.900 16.900l1.800 1.800M5.300 18.700l1.800-1.800M16.900 7.100l1.800-1.800";
+I.sleep = "M3 11h8L3 20h8M13 4h7l-7 8h7";
+var INSIDE = ["period", "sleep", "dreams", "diary"];
 var TABS = [["tracker", "tracker"], ["todo", "to-dos"], ["dates", "dates"], ["projects", "projects"], ["settings", "settings"]];
 var view = "tracker";
 var pads = /* @__PURE__ */ new Map();
@@ -1101,7 +1103,7 @@ function render() {
     nav();
     main.className = view;
   }
-  ({ tracker: drawTracker, todo: () => drawPage("page_todo", true), projects: () => drawPage("page_projects", false), dates: () => drawList(LISTS.dates), dreams: () => drawList(LISTS.dreams), period: drawPeriod, settings: drawSettings })[view]();
+  ({ tracker: drawTracker, todo: () => drawPage("page_todo", true), projects: () => drawPage("page_projects", false), dates: () => drawList(LISTS.dates), dreams: () => drawList(LISTS.dreams), diary: () => drawList(LISTS.diary), period: drawPeriod, sleep: drawSleep, settings: drawSettings })[view]();
   rendered = view;
 }
 function swap(...kids) {
@@ -1281,7 +1283,7 @@ var holder;
 var SMALL = 0.9;
 function fit() {
   if (!sheet?.isConnected) return;
-  const cw = holder.clientWidth, s = Math.min(cw / W, SMALL), list = view === "dates" || view === "dreams", w = list ? cw / s : W, left = list ? 0 : (cw - W * s) / 2;
+  const cw = holder.clientWidth, s = Math.min(cw / W, SMALL), list = view in LISTS, w = list ? cw / s : W, left = list ? 0 : (cw - W * s) / 2;
   sheet.style.width = w + "px";
   sheet.style.left = left + "px";
   sheet.classList.toggle("wide", w > 500);
@@ -1378,7 +1380,8 @@ function purge(id) {
 var showPast = false;
 var LISTS = {
   dates: { pre: "date_", add: "add a date", none: "nothing coming up. use the plus to add a day." },
-  dreams: { pre: "dream_", add: "add a dream", none: "no dreams yet. use the plus to add the day, then write next to it.", newest: true }
+  dreams: { pre: "dream_", title: "dream journal", add: "add a dream", none: "no dreams yet. use the plus to add the day, then write next to it.", newest: true },
+  diary: { pre: "diary_", title: "diary", add: "add a day", none: "nothing here yet. use the plus to add the day, then write next to it.", newest: true }
 };
 var subhead = (title) => h("div.subhead", {}, h("button.sqb", { type: "button", ariaLabel: "back to settings", onclick: () => go("settings") }, icon(I.left)), h("h2", {}, title));
 function drawList(L) {
@@ -1386,7 +1389,7 @@ function drawList(L) {
   const T2 = today(), next = L.newest ? all : all.filter((d) => d.date >= T2), past = L.newest ? [] : all.filter((d) => d.date < T2).reverse();
   if (rendered !== view) {
     const plus = h("div.addrow", {}, h("button.plus", { type: "button", ariaLabel: L.add, onclick: (e) => newDay(e.currentTarget, L) }, icon(I.plus)));
-    main.replaceChildren(...[L.newest && subhead("dream journal"), mkSheet(L.newest && plus, h("div.list" + (L.newest ? ".top" : "")), !L.newest && plus, h("div.pastbox"))].filter(Boolean));
+    main.replaceChildren(...[L.newest && subhead(L.title), mkSheet(L.newest && plus, h("div.list" + (L.newest ? ".top" : "")), !L.newest && plus, h("div.pastbox"))].filter(Boolean));
     curTrash = null;
     toolbar(null);
   }
@@ -1491,7 +1494,7 @@ var cat = (c) => habits().filter((v) => v.cat === c);
 var ticked = (day, id) => !!get("m_" + day.slice(0, 7)).t?.[day.slice(8)]?.[id];
 var removed = (day) => !!get("m_" + day.slice(0, 7)).r?.[day.slice(8)];
 var tick = (day, id) => patch("m_" + day.slice(0, 7), { t: { [day.slice(8)]: { [id]: ticked(day, id) ? DEL : 1 } } });
-var setRemoved = (day, v) => patch("m_" + day.slice(0, 7), { r: { [day.slice(8)]: v ? 1 : DEL } });
+var setRemoved = (day, v) => patch("m_" + day.slice(0, 7), { r: { [day.slice(8)]: v ? Date.now() : DEL } });
 var startDay = () => habits().reduce((m, v) => v.from < m ? v.from : m, today());
 function days(from, to) {
   const o = [];
@@ -1609,13 +1612,13 @@ function streak(v, T2) {
   return n;
 }
 function drawStats() {
-  const T2 = today(), [y, m] = statM.split("-").map(Number), last = new Date(y, m, 0).getDate(), D = days(statM + "-01", `${statM}-${last}`), show = !!set().showRemoved;
+  const T2 = today(), [y, m] = statM.split("-").map(Number), last = new Date(y, m, 0).getDate(), D = days(statM + "-01", `${statM}-${last}`);
   const mv = (n) => {
     const d = new Date(y, m - 1 + n, 1);
     statM = iso(d).slice(0, 7);
     force();
   }, mains = cat("main").length ? cat("main") : habits(), s0 = startDay();
-  const seen = D.filter((d) => d >= s0 && d <= T2), gone = seen.filter(removed);
+  const seen = D.filter((d) => d >= s0 && d <= T2 && !removed(d));
   swap(h(
     "div.wrap",
     {},
@@ -1629,12 +1632,10 @@ function drawStats() {
       {},
       h("h3", {}, "the month"),
       h("p.hint", {}, `the fuller the square, the more ${cat("main").length ? "main " : ""}habits you ticked that day.`),
-      h("div.month-grid", {}, seen.filter((d) => show || !removed(d)).map((d) => {
-        const r = removed(d), n = mains.filter((v) => ticked(d, v.id)).length, f = mains.length ? n / mains.length : 0;
-        return h("div" + (r ? ".gone" : ""), { title: r ? nice(d) + ", removed" : `${nice(d)}: ${n} of ${mains.length}` }, h("span", {}, h("i", { style: { height: r ? 0 : f * 100 + "%" } })), String(+d.slice(8)));
-      })),
-      h("label.check", {}, h("input", { type: "checkbox", checked: show, onchange: (e) => patch("settings", { showRemoved: e.target.checked }) }), "show removed days here"),
-      show && gone.map((d) => h("div.line", {}, h("span", {}, nice(d)), btn("bring back", () => setRemoved(d, 0))))
+      h("div.month-grid", {}, seen.map((d) => {
+        const n = mains.filter((v) => ticked(d, v.id)).length, f = mains.length ? n / mains.length : 0;
+        return h("div", { title: `${nice(d)}: ${n} of ${mains.length}` }, h("span", {}, h("i", { style: { height: f * 100 + "%" } })), String(+d.slice(8)));
+      }))
     ),
     h("div.foot", {}, btn("back to tracker", () => {
       stats = false;
@@ -1650,7 +1651,10 @@ function drawSettings() {
   const s = set(), T2 = today(), th = themes(), cur = th[s.theme] ? s.theme : "spring";
   const sec = (t, ...k) => h("section", {}, h("h2", {}, t), ...k);
   const check = (l, key, hint) => h("label.check", {}, h("input", { type: "checkbox", checked: !!s[key], dataset: { k: key }, onchange: (e) => patch("settings", { [key]: e.target.checked }) }), h("span", {}, l, hint && h("small", {}, hint)));
-  const trash = [...docs].flatMap(([id, d]) => id.startsWith("trash_") ? [{ id, at: d.at, l: d.kind === "page_todo" ? "to-do page" : "project page", t: d.text, back: () => restorePage(id), kill: () => purge(id) }] : (id.startsWith("date_") || id.startsWith("dream_")) && d.gone ? [{ id, at: d.gone, l: (id.startsWith("dream_") ? "dream, " : "") + nice(d.date), t: getText(id).text, back: () => patch(id, { gone: DEL }), kill: () => purge(id) }] : []).concat(habits(true).filter((v) => v.gone).map((v) => ({ id: v.id, at: v.gone, l: "habit", t: v.name, back: () => patch("habits", { h: { [v.id]: { gone: DEL } } }), kill: () => patch("habits", { h: { [v.id]: DEL } }) }))).sort((a, b) => b.at - a.at);
+  const trash = [...docs].flatMap(([id, d]) => id.startsWith("trash_") ? [{ id, at: d.at, l: d.kind === "page_todo" ? "to-do page" : "project page", t: d.text, back: () => restorePage(id), kill: () => purge(id) }] : /^(date|dream|diary)_/.test(id) && d.gone ? [{ id, at: d.gone, l: (id.startsWith("dream_") ? "dream, " : id.startsWith("diary_") ? "diary, " : "") + nice(d.date), t: getText(id).text, back: () => patch(id, { gone: DEL }), kill: () => purge(id) }] : []).concat([...docs].flatMap(([id, d]) => id.startsWith("m_") ? Object.entries(d.r || {}).filter(([, v]) => v > 0).map(([k, v]) => {
+    const day = id.slice(2) + "-" + k;
+    return { id: day, at: v, l: "tracker day", t: nice(day), back: () => setRemoved(day, 0), kill: () => patch(id, { r: { [k]: -1 }, t: { [k]: DEL } }) };
+  }) : [])).concat(habits(true).filter((v) => v.gone).map((v) => ({ id: v.id, at: v.gone, l: "habit", t: v.name, back: () => patch("habits", { h: { [v.id]: { gone: DEL } } }), kill: () => patch("habits", { h: { [v.id]: DEL } }) }))).sort((a, b) => b.at - a.at);
   swap(h(
     "div.wrap",
     {},
@@ -1668,7 +1672,7 @@ function drawSettings() {
       check("dark mode", "dark")
     ),
     wallSettings(),
-    h("section.apps", {}, [["period", "drop", "period tracker"], ["dreams", "moon", "dream journal"]].map(([v, ic, l]) => h("button.app", { type: "button", onclick: () => go(v) }, h("span", {}, icon(I[ic])), l))),
+    h("section.apps", {}, [["period", "drop", "period tracker"], ["sleep", "sleep", "sleep tracker"], ["dreams", "moon", "dream journal"], ["diary", "sun", "diary"]].map(([v, ic, l]) => h("button.app", { type: "button", onclick: () => go(v) }, h("span", {}, icon(I[ic])), l))),
     sec("tracker", h("label.check", {}, h("select", { dataset: { k: "start" }, onchange: (e) => {
       patch("settings", { start: +e.target.value });
       e.target.blur();
@@ -1736,6 +1740,115 @@ function cycle(starts, T2) {
     return n <= 5 ? "period" : n < ov - 1 ? "follicular" : n <= ov + 1 ? "ovulation" : "luteal";
   };
   return { gaps: gaps.length, len, next, phase, day: last && last <= T2 ? diff(last, T2) + 1 : 0 };
+}
+var slDay = null;
+var hourAt = (day, i) => i < 0 ? [add(day, -1), i + 24] : i > 23 ? [add(day, 1), i - 24] : [day, i];
+var slept = (day, i) => {
+  const [d, k] = hourAt(day, i);
+  return !!get("sleep_" + d.slice(0, 7)).h?.[d.slice(8)]?.[k];
+};
+function sleepOf(day) {
+  const own = /* @__PURE__ */ new Set();
+  let i = 23;
+  if (slept(day, 23) && slept(day, 24)) while (i >= 0 && slept(day, i)) i--;
+  for (; i >= 0; i--) if (slept(day, i)) own.add(i);
+  if (own.has(0)) for (let k = -1; k >= -24 && slept(day, k); k--) own.add(k);
+  return own;
+}
+function drawSleep() {
+  const now = /* @__PURE__ */ new Date(), last = iso(now), hr = now.getHours();
+  slDay ||= today();
+  const D = slDay;
+  const future = (i) => {
+    const [d, k] = hourAt(D, i);
+    return d > last || d === last && k > hr;
+  };
+  const mv = (n) => {
+    slDay = add(D, n);
+    force();
+  }, own = sleepOf(D), cells = [];
+  const clock = (i) => String((i + 24) % 24).padStart(2, "0");
+  const cell = (i) => cells[i + 6] = h("button.hour" + (slept(D, i) ? ".on" : ""), { type: "button", disabled: future(i), ariaPressed: String(slept(D, i)), ariaLabel: `${i < 0 ? "evening before, " : ""}${clock(i)} to ${clock(i + 1)}`, dataset: { i, k: "hr" + i }, onclick: (e) => {
+    if (!e.detail) save({ [i]: !slept(D, i) });
+  } }, clock(i));
+  const save = (ch) => {
+    const p = {};
+    for (const i in ch) {
+      const [d, k] = hourAt(D, +i);
+      ((p["sleep_" + d.slice(0, 7)] ||= { h: {} }).h[d.slice(8)] ||= {})[k] = ch[i] ? 1 : DEL;
+    }
+    for (const id in p) patch(id, p[id]);
+  };
+  let from = null, val, to;
+  const show = () => cells.forEach((c, n) => {
+    const i = n - 6, inside = i >= Math.min(from, to) && i <= Math.max(from, to) && !future(i);
+    c.classList.toggle("on", inside ? val : slept(D, i));
+  });
+  const at = (e) => {
+    const c = document.elementFromPoint(e.clientX, e.clientY)?.closest?.(".hour");
+    return c && !c.disabled ? +c.dataset.i : null;
+  };
+  const grid = h("div.hours", {
+    onpointerdown: (e) => {
+      const i = at(e);
+      if (i === null || e.button) return;
+      from = to = i;
+      val = !slept(D, i);
+      try {
+        grid.setPointerCapture(e.pointerId);
+      } catch {
+      }
+      show();
+    },
+    onpointermove: (e) => {
+      if (from === null) return;
+      const i = at(e);
+      if (i !== null && i !== to) {
+        to = i;
+        show();
+      }
+    },
+    onpointerup: () => {
+      if (from === null) return;
+      const ch = {};
+      for (let i = Math.min(from, to); i <= Math.max(from, to); i++) if (!future(i) && slept(D, i) !== val) ch[i] = val;
+      from = null;
+      save(ch);
+    },
+    onpointercancel: () => {
+      if (from !== null) {
+        to = from = 99;
+        show();
+        from = null;
+      }
+    }
+  }, h("small", {}, "the evening before"), Array.from({ length: 6 }, (_, n) => cell(n - 6)), h("small", {}, nice(D)), Array.from({ length: 24 }, (_, n) => cell(n)));
+  const cand = /* @__PURE__ */ new Set();
+  docs.forEach((d, id) => {
+    if (id.startsWith("sleep_")) {
+      for (const k in d.h || {}) if (Object.keys(d.h[k]).length) cand.add(id.slice(6) + "-" + k);
+    }
+  });
+  const log = [...cand].map((d) => [d, sleepOf(d)]).filter(([, s]) => s.size).sort((a, b) => a[0] < b[0] ? 1 : -1), avg = log.length ? log.reduce((n, [, s]) => n + s.size, 0) / log.length : 0;
+  swap(subhead("sleep tracker"), h(
+    "div.wrap",
+    {},
+    h("div.month", {}, h("button.sqb", { type: "button", ariaLabel: "day before", onclick: () => mv(-1) }, icon(I.left)), h("h3", {}, `${WD[toD(D).getDay()]}, ${nice(D)}`), h("button.sqb", { type: "button", ariaLabel: "day after", disabled: D >= last, onclick: () => mv(1) }, icon(I.right))),
+    grid,
+    h("p.total", {}, own.size ? h("b", {}, `${own.size} hour${own.size > 1 ? "s" : ""}`) : "", own.size ? "" : "tap the hours you slept, or slide from the first to the last. naps are just extra squares."),
+    log.length ? h(
+      "section.log",
+      {},
+      h("h3", {}, "days you logged"),
+      log.length > 2 && h("p.hint", {}, `about ${Math.round(avg * 2) / 2} hours on average. days you skipped are not counted.`),
+      h("div.lrow.axis", { ariaHidden: "true" }, h("span"), h("div.strip", {}, ["18", "0", "6", "12", "18"].map((n) => h("small", {}, n))), h("span")),
+      log.slice(0, 60).map(([d, s]) => h("button.lrow", { type: "button", ariaLabel: `${nice(d)}, ${s.size} hours`, dataset: { k: "lg" + d }, onclick: () => {
+        slDay = d;
+        main.scrollTop = 0;
+        force();
+      } }, h("span", {}, nice(d)), h("div.strip", {}, Array.from({ length: 30 }, (_, n) => h("i" + (s.has(n - 6) ? ".on" : "") + (n === 6 ? ".mid" : "")))), h("b", {}, s.size + " h")))
+    ) : null
+  ));
 }
 function drawPeriod() {
   swap(subhead("period tracker"), h("div.wrap", {}, period(today())));
@@ -1894,7 +2007,8 @@ var onV = () => {
 };
 vv?.addEventListener("resize", onV);
 boot();
-if (location.hostname === "127.0.0.1") window.__t = { S: store_exports, cycle, tool, pads: () => pads };
+if (location.hostname === "127.0.0.1") window.__t = { S: store_exports, cycle, sleepOf, tool, pads: () => pads };
 export {
-  cycle
+  cycle,
+  sleepOf
 };
