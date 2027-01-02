@@ -1012,9 +1012,9 @@ var stepper = (title, unit, step, { first, last } = {}) => h(
   h("h3", {}, title),
   h("button.sqb", { type: "button", ariaLabel: unit + " after", disabled: !!last, onclick: () => step(1) }, icon(I.right))
 );
-var subhead = (title, extra) => h("div.subhead", {}, h("button.sqb", { type: "button", ariaLabel: "back to settings", onclick: () => go("settings") }, icon(I.left)), h("h2", {}, title), extra);
+var subhead = (title, extra) => h("div.subhead", {}, h("button.sqb", { type: "button", ariaLabel: "back to other", onclick: () => go("settings") }, icon(I.left)), h("h2", {}, title), extra);
 var INSIDE = ["period", "sleep", "dreams", "diary", "scribble"];
-var TABS = [["tracker", "tracker"], ["todo", "to-dos"], ["dates", "dates"], ["projects", "projects"], ["settings", "settings"]];
+var TABS = [["tracker", "tracker"], ["todo", "to-dos"], ["dates", "dates"], ["projects", "projects"], ["settings", "other"]];
 function go(v) {
   document.activeElement?.blur?.();
   ui.view = v;
@@ -2009,26 +2009,36 @@ function drawO() {
   ));
 }
 var FEEL = ["freezing", "cold", "normal", "warm", "hot"];
-var feel = 1;
+var picked = null;
 function drawLeg() {
-  const last = iso(/* @__PURE__ */ new Date()), D = legDay ||= last, all = get("leg_" + D.slice(0, 7)).h?.[D.slice(8)] || {}, free = (i) => !isFuture(D, i);
-  const paint2 = (c, i, v = all[i]) => {
-    c.className = "hour" + (FEEL[v] ? " on " + FEEL[v] : "");
-    c.lastChild.textContent = FEEL[v] || "";
+  const last = iso(/* @__PURE__ */ new Date()), now = (/* @__PURE__ */ new Date()).getHours(), D = legDay ||= last, all = get("leg_" + D.slice(0, 7)).h?.[D.slice(8)] || {}, free = (i) => !isFuture(D, i);
+  const run = () => picked || (D === last ? [now, now] : null), inRun = (i) => {
+    const r2 = run();
+    return !!r2 && i >= r2[0] && i <= r2[1];
   };
-  const put = (a, b, v) => {
-    const o = {};
-    for (let i = a; i <= b; i++) if (free(i)) o[i] = v === null ? DEL : v;
+  const paint2 = (c, i, v) => {
+    const f = FEEL[all[i]];
+    c.className = "hour" + (f ? " on " + f : "") + (v || inRun(i) ? " pick" : "");
+    c.lastChild.textContent = f || "";
+    c.ariaPressed = String(!!v || inRun(i));
+  };
+  const pick = (a, b) => {
+    picked = [a, b];
+    force();
+  };
+  const put = (v) => {
+    const [a, b] = run(), o = {};
+    for (let i = a; i <= b; i++) if (free(i)) o[i] = v;
     patch("leg_" + D.slice(0, 7), { h: { [D.slice(8)]: o } });
   };
-  const next = (i) => all[i] === feel ? null : feel;
   const cells = Array.from({ length: 24 }, (_, i) => {
     const c = h("button.hour", { type: "button", disabled: !free(i), ariaLabel: `${clock(i * 60)} to ${clock(i * 60 + 60)}, ${FEEL[all[i]] || "not logged"}`, dataset: { i, k: "leg" + i }, onclick: (e) => {
-      if (!e.detail) put(i, i, next(i));
+      if (!e.detail) pick(i, i);
     } }, two(i), h("small"));
     paint2(c, i);
     return c;
   });
+  const r = run(), filled = r && Object.keys(all).some((i) => inRun(+i)), same2 = (v) => filled && cells.every((_, i) => !inRun(i) || !free(i) || all[i] === v);
   const log = [];
   docs.forEach((d, id) => {
     if (id.startsWith("leg_")) for (const k in d.h || {}) {
@@ -2042,14 +2052,15 @@ function drawLeg() {
     {},
     stepper(dayTitle(D), "day", (n) => {
       legDay = add(D, n);
+      picked = null;
       force();
     }, { last: D >= last }),
-    h("div.hours.leg", slideGrid(cells, 0, free, next, paint2, put), cells),
-    h("div.feel", { role: "group", ariaLabel: "what to add" }, FEEL.map((f, v) => h("button." + f, { type: "button", ariaPressed: String(feel === v), dataset: { k: "feel" + v }, onclick: () => {
-      feel = v;
-      force();
-    } }, f))),
-    h("p.total", {}, "pick how it feels, then tap the hours or slide over them. the same one again clears it. empty hours just mean not logged."),
+    h("div.hours.leg", slideGrid(cells, 0, free, (i) => {
+      picked = [i, i];
+      return true;
+    }, paint2, pick), cells),
+    h("div.feel", { role: "group", ariaLabel: "how it feels" }, FEEL.map((f, v) => h("button." + f, { type: "button", disabled: !r, ariaPressed: String(!!same2(v)), dataset: { k: "feel" + v }, onclick: () => put(v) }, f))),
+    h("div.legnote", {}, h("p.hint", {}, !r ? "tap an hour, or slide over several, then choose how it felt." : picked ? `for ${clock(r[0] * 60)} to ${clock(r[1] * 60 + 60)}. empty hours just mean not logged.` : "for right now. to fill in other hours, tap or slide over them first."), filled && btn("clear", () => put(DEL))),
     log.length > 0 && h(
       "section.log",
       {},
@@ -2059,6 +2070,7 @@ function drawLeg() {
         const words = FEEL.filter((_, v) => s.some(([, x]) => x === v)).join(", ");
         return h("button.lrow.day", { type: "button", ariaLabel: `${nice(d)}: ${words}`, dataset: { k: "ll" + d }, onclick: () => {
           legDay = d;
+          picked = null;
           main.scrollTop = 0;
           force();
         } }, h("span", {}, nice(d)), h("div.strip.line", {}, s.map(([i, v]) => h("i." + FEEL[v], { style: { left: i / 0.24 + "%", width: "4.2%" } }))), h("b", {}, s.length + " h"));
@@ -2070,7 +2082,7 @@ var DRAW = { sleep: drawSleep, o: drawO, leg: drawLeg };
 views.sleep = () => DRAW[dot]();
 onLeave(() => {
   dot = "sleep";
-  oDay = legDay = null;
+  oDay = legDay = picked = null;
 });
 
 // src/scribble.js
@@ -2323,6 +2335,7 @@ function drawSettings() {
   swap(h(
     "div.wrap",
     {},
+    h("section.apps", {}, [["period", "drop", "period tracker"], ["sleep", "sleep", "health stats"], ["dreams", "moon", "dream journal"], ["diary", "sun", "diary"], ["scribble", "lasso", "scribble"]].map(([v, ic, l]) => h("button.app", { type: "button", onclick: () => go(v) }, h("span", {}, icon(I[ic])), l))),
     sec(
       "theme",
       h("div.themes", {}, Object.entries(th).map(([id, t]) => h("button.theme", { type: "button", ariaPressed: String(cur === id), onclick: () => patch("settings", { theme: id }) }, h("span.pal", {}, t.c.slice(0, 5).map((c) => h("i", { style: { background: c } }))), t.name)), btn("add your own", () => {
@@ -2337,7 +2350,6 @@ function drawSettings() {
       check("dark mode", "dark")
     ),
     wallSettings(),
-    h("section.apps", {}, [["period", "drop", "period tracker"], ["sleep", "sleep", "sleep tracker"], ["dreams", "moon", "dream journal"], ["diary", "sun", "diary"], ["scribble", "lasso", "scribble"]].map(([v, ic, l]) => h("button.app", { type: "button", onclick: () => go(v) }, h("span", {}, icon(I[ic])), l))),
     sec("tracker", h("label.check", {}, h("select", { dataset: { k: "start" }, onchange: (e) => {
       patch("settings", { start: +e.target.value });
       e.target.blur();
