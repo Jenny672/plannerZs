@@ -2082,6 +2082,7 @@ var tool2 = "lasso";
 var white = false;
 var size = 0;
 var page = null;
+var opacity = { pen: 1, lasso: 1 };
 try {
   const s = JSON.parse(localStorage.getItem(KEY));
   if (Array.isArray(s)) steps = s;
@@ -2104,6 +2105,7 @@ function paint(g, s) {
     return;
   }
   trace(g, s.p, !!s.w);
+  g.globalAlpha = s.o ?? 1;
   if (s.w) {
     g.lineCap = g.lineJoin = "round";
     g.lineWidth = s.w;
@@ -2114,9 +2116,13 @@ function paint(g, s) {
     g.fillStyle = ink;
     g.fill();
   }
+  g.globalAlpha = 1;
 }
 function open() {
-  const art = h("canvas", { ariaLabel: "drawing" }), line = h("canvas"), sheet2 = h("div.scrib", {}, art, line), bar = h("div.row");
+  const art = h("canvas", { ariaLabel: "drawing" }), line = h("canvas"), sheet2 = h("div.scrib", {}, art, line), bar = h("div.row"), pc = () => Math.round(opacity[tool2] * 100), shown = h("b"), slider = h("input", { type: "range", min: 5, max: 100, step: 5, ariaLabel: "opacity", oninput: () => {
+    opacity[tool2] = slider.value / 100;
+    shown.textContent = pc() + "%";
+  } });
   const a = art.getContext("2d"), l = line.getContext("2d");
   let pts = null, pid = null;
   const redraw = () => {
@@ -2126,7 +2132,7 @@ function open() {
   const live = () => {
     l.clearRect(0, 0, 9999, 9999);
     if (!pts) return;
-    if (tool2 === "pen") return paint(l, { p: pts, e: white, w: WIDTH[size] });
+    if (tool2 === "pen") return paint(l, { p: pts, e: white, w: WIDTH[size], o: opacity.pen });
     trace(l, pts);
     l.lineWidth = 1.5;
     l.setLineDash([]);
@@ -2195,6 +2201,8 @@ function open() {
     } }, icon(I[ic]), h("span", {}, k));
     const sq = (l2, ic, f, off) => h("button.tool.sq", { type: "button", ariaLabel: l2, title: l2, disabled: !!off, onclick: f }, icon(I[ic]));
     const last = steps[steps.length - 1];
+    slider.value = pc();
+    shown.textContent = pc() + "%";
     bar.replaceChildren(
       pick("pen", "pencil"),
       pick("lasso", "lasso"),
@@ -2245,6 +2253,7 @@ function open() {
     put(e);
     const s = { p: pts, e: white ? 1 : 0 };
     if (tool2 === "pen") s.w = WIDTH[size];
+    if (opacity[tool2] < 1) s.o = opacity[tool2];
     const keep = s.w || pts.length >= 6;
     stop();
     if (keep) {
@@ -2259,7 +2268,7 @@ function open() {
   });
   sheet2.addEventListener("contextmenu", (e) => e.preventDefault());
   $("#tools").replaceChildren();
-  main.replaceChildren(subhead("scribble"), sheet2, h("div.sbar", {}, bar));
+  main.replaceChildren(subhead("scribble"), sheet2, h("div.sbar", {}, h("label.opac", {}, "opacity", slider, shown), bar));
   tools();
   const ro = new ResizeObserver(fit2);
   ro.observe(sheet2);

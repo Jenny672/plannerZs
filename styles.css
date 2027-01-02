@@ -128,3 +128,4 @@ body:not([data-mode=type]) .cross{pointer-events:none}
 .feel{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;margin-top:18px}.feel button{height:46px;background:var(--f);color:var(--ft);font-size:14px;min-width:0}.feel [aria-pressed=true]{box-shadow:0 0 0 2px var(--base),0 0 0 4px var(--ink);font-weight:600}
 #main.scribble{display:flex;flex-direction:column;overflow:hidden}.scrib{position:relative;flex:1;min-height:0;background:#fff;touch-action:none;cursor:crosshair;user-select:none;-webkit-user-select:none}.scrib canvas{position:absolute;inset:0;width:100%;height:100%}
 .sbar{flex:none;border-top:1px solid var(--line);padding:6px 8px calc(6px + env(safe-area-inset-bottom))}.sbar .row{flex-wrap:nowrap;gap:0}
+.sbar .opac{padding:0 8px 4px;font-size:14px}
